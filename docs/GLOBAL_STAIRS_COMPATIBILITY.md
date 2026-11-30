@@ -84,8 +84,8 @@ without an account. Submission and reporting require sign-in.
 
 When tiles are unavailable, the map uses a plain background and the shared list can still
 work. When the shared service is unavailable, the basemap can still work, with earlier
-results for the exact view available in memory during the same visit. The KMKU fallback
-list, history, and local logging still work offline. Outside KMKU the map uses a tilted basemap with OpenFreeMap building extrusions at close zoom, the same 3D heart-stop model used at KMKU, and the keyboard-accessible results list. When the model cannot load, drawn hearts remain as a fallback. Building coverage and heights depend on OpenStreetMap data. The 2D view remains available. Campus models, local
+results for the overlapping view available in memory during the same visit. The KMKU fallback
+list, history, and local logging still work offline. Outside KMKU the map uses a tilted basemap with OpenFreeMap building extrusions at close zoom, the same 3D heart-stop model used at KMKU, and the keyboard-accessible results list. World hearts float and spin above the basemap while keeping their heart shape. Reduced motion holds the 3D heart still. Drawn hearts provide a fallback if the model fails to load. Building coverage and heights depend on OpenStreetMap data. The 2D view remains available. Campus models, local
 weather, GPS check-in, landmarks, effects, and geometry stay in the KMKU view. Shared
 sessions use the same stair entry format, with a `shared:<uuid>` ID and the saved name.
 The same climb and heart-rate workout forms accept user-entered step counts. Community

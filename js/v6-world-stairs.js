@@ -91,7 +91,8 @@ const HWWorldStairs = (() => {
     if (!cached || Date.now() - cached.at > 60000) {
       message = 'Looking for shared staircases…';
       // Keep hearts in the overlapping part of the view while the next request runs.
-      results = campus.concat((shared ?? results.filter(row => !row.campus && inView(row.lng, row.lat))).slice(0, 200));
+      const retained = (shared ?? results.filter(row => !row.campus && inView(row.lng, row.lat))).slice(0, 200);
+      results = campus.concat(retained);
       paint();
       try {
         shared = await rpc('visible', bounds, false);
@@ -100,9 +101,9 @@ const HWWorldStairs = (() => {
         if (cache.size > 16) cache.delete(cache.keys().next().value);
       } catch (_) {
         if (generation !== queryGeneration) return;
-        message = shared?.length ? 'Shared service unavailable. Showing earlier results for this view.' :
+        message = retained.length ? 'Shared service unavailable. Showing earlier results in this view.' :
           'Shared stops are unavailable. Try again, or return to KMKU for campus stops and your history.';
-        results = campus.concat((shared ?? []).slice(0, 200));
+        results = campus.concat(retained);
         paint();
         return;
       }

@@ -125,7 +125,38 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       window.originalHeart = el;
       window.originalHeartModel = window.testWorld.map.getLayer('stops3d').implementation.debug.list[0];
     });
-    assert.ok(await page.evaluate(() => window.originalHeartModel?.g.visible), 'the heart model is drawn before panning');
+    // Check WebGL pixels. A loaded mesh and a visible tap target do not prove that the model draws.
+    const heartFrame = phase => page.evaluate(phase => new Promise(resolve => {
+      const map = window.testWorld.map;
+      const layer = map.getLayer('stops3d').implementation;
+      layer.debug.uniforms.hold = phase;
+      map.once('render', () => {
+        const gl = layer.debug.renderer.getContext();
+        const point = map.project([139,35]);
+        const ratio = gl.drawingBufferWidth / map.getCanvas().clientWidth;
+        const width = Math.round(64 * ratio), height = Math.round(92 * ratio);
+        const x = Math.round(point.x * ratio - width / 2);
+        const y = Math.round(gl.drawingBufferHeight - (point.y + 10) * ratio);
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(x,y,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        let redPixels = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const red = pixels[i];
+          if (red > 95 && red > pixels[i+1] * 1.35 && red > pixels[i+2] * 1.35) redPixels++;
+        }
+        const stop = layer.debug.list.find(item => item.id === window.originalHeartModel.id);
+        const matrix = layer.debug.built.body[stop.cat].instanceMatrix.array.slice(stop.i * 16, stop.i * 16 + 16);
+        resolve({ redPixels, matrix: Array.from(matrix) });
+      });
+      map.triggerRepaint();
+    }), phase);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForFunction(() => window.testWorld.map.getLayer('stops3d').implementation.spinning);
+    assert.equal(await page.evaluate(() => window.testWorld.map.getPaintProperty('stop','icon-opacity')), 0);
+    const firstFrame = await heartFrame(0), secondFrame = await heartFrame(2);
+    assert.ok(firstFrame.redPixels > 35 && secondFrame.redPixels > 35, 'both poses draw the red 3D heart');
+    assert.notDeepEqual(firstFrame.matrix.slice(0,12), secondFrame.matrix.slice(0,12), 'the heart rotates');
+    assert.notEqual(firstFrame.matrix[13], secondFrame.matrix[13], 'the heart floats');
     const panRequested = new Promise(resolve => { onPanRequest = resolve; });
     await page.evaluate(() => window.testWorld.map.panBy([20,0], { duration:0 }));
     await page.getByText('Looking for shared staircases…').waitFor();
@@ -139,8 +170,12 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     assert.ok(await page.evaluate(() =>
       window.testWorld.map.getLayer('stops3d').implementation.debug.list.includes(window.originalHeartModel) &&
       window.originalHeartModel.g.visible), 'the 3D layer keeps drawing the same model while the request is pending');
+    assert.ok((await heartFrame(5)).redPixels > 35, 'the 3D heart still draws while the pan request is pending');
     finishPanRequest();
     await page.getByText('1 shared stops in view.', { exact:true }).waitFor();
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.evaluate(() => { window.testWorld.map.getLayer('stops3d').implementation.debug.uniforms.hold = null; });
+    await page.waitForFunction(() => !window.testWorld.map.getLayer('stops3d').implementation.spinning);
     assert.ok(await marker.evaluate(el => el === window.originalHeart), 'receiving the same stop keeps its heart in place');
     assert.deepEqual(await marker.evaluate(el => {
       const style = getComputedStyle(el);

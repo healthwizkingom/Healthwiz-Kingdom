@@ -3,10 +3,12 @@ const colours = { 1:'#7ee07c', 2:'#f6c94f', 3:'#ff7b6e', 4:'#c69df5' };
 const category = row => ({ MILD:1, MODERATE:2, VIGOROUS:3 }[row.appCategory || row.intensity] || 4);
 const overviewZoom = 1.65;
 const detailZoom = 9;
+const individualStopZoom = 14;
 const gridZoom = 15;
 const gridSize = 2 ** gridZoom;
 
 export const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180;
+const wrapNear = (lng, center) => lng + Math.round((center - lng) / 360) * 360;
 export function viewport(bounds) {
   const w = bounds.getWest(), e = bounds.getEast(), s = bounds.getSouth(), n = bounds.getNorth();
   if (e-w > 3 || n-s > 2) return null;
@@ -48,14 +50,15 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       light: { anchor:'map', color:'#fff4e4', intensity:0.42, position:[1.5,215,45] },
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
-        stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: 17 }
+        stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: individualStopZoom - 1 }
       },
       layers: [
         { id: 'background', type: 'background', paint: { 'background-color': '#202944' } },
         { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
           paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } },
         { id: 'stop', type: 'symbol', source: 'stairs', filter: ['!', ['has','point_count']],
-          layout: { 'icon-image': ['get','icon'], 'icon-allow-overlap': true } }
+          layout: { 'icon-image': ['get','icon'], 'icon-allow-overlap': true },
+          paint: { 'icon-opacity': 0 } }
       ]
     }
   });
@@ -104,24 +107,23 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
           container.classList.add('world-avatar-ready');
         }
       });
-      map.addLayer(avatar);
+      map.addLayer(avatar, map.getLayer('stops3d') ? 'stops3d' : undefined);
       avatar.moveTo(lng,lat,true);
       avatar.show(true);
     } catch (_) { /* The position marker remains usable. */ }
   }
   const heartButtons = new Map();
+  const unsubscribeMotion = HWEvents.on('motion:changed', () => stopLayer?.replace());
   const individualStops = ['!', ['has','point_count']];
   function updateStopModels(visible) {
     if (!stopLayer?.ready) return;
-    const models = visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: category(row), dx: 0 }));
+    const center = map.getCenter().lng;
+    const models = visible.map(row => ({ key: row.id, id: row.id, lng: wrapNear(row.lng,center), lat: row.lat, cat: category(row), dx: 0 }));
     models.sort((a, b) => a.id.localeCompare(b.id));
     const key = JSON.stringify(models);
     if (key === modelKeys) return;
     modelKeys = key;
     stopLayer.set(models);
-    // Hide a drawn heart only after its replacement is in the 3D layer.
-    map.setPaintProperty('stop', 'icon-opacity', models.length ?
-      ['case', ['in', ['get','id'], ['literal', models.map(model => model.id)]], 0.01, 1] : 1);
   }
   function removeMissingHearts(ids) {
     for (const [id, marker] of heartButtons) {
@@ -129,14 +131,18 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     }
   }
   const visibleStops = () => {
-    if (!ready || gone || !rows.length || map.isMoving() || !map.isSourceLoaded('stairs')) return;
-    // Symbol placement can briefly omit hearts during tile and terrain updates.
-    const unclustered = new Set(map.querySourceFeatures('stairs', { filter:individualStops }).map(f => f.properties.id));
-    if (rows.length === 1) unclustered.add(rows[0].id);
+    if (!ready || gone || !rows.length) return;
+    const clustered = map.getZoom() < individualStopZoom && rows.length > 1;
+    if (clustered && (map.isMoving() || !map.isSourceLoaded('stairs'))) return;
+    // Street-level hearts follow the stop data directly, even as vector tiles reload.
+    const unclustered = clustered
+      ? new Set(map.querySourceFeatures('stairs', { filter:individualStops }).map(f => f.properties.id))
+      : null;
+    const center = map.getCenter().lng;
+    const margin = 50;
     const visible = rows.filter(row => {
-      if (!unclustered.has(row.id)) return false;
-      const point = map.project([row.lng,row.lat]);
-      const margin = 40;
+      if (unclustered && !unclustered.has(row.id)) return false;
+      const point = map.project([wrapNear(row.lng,center),row.lat]);
       return point.x >= -margin && point.y >= -margin &&
         point.x <= container.clientWidth + margin && point.y <= container.clientHeight + margin;
     });
@@ -344,13 +350,17 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   function loadStops() {
     if (loadingStops) return;
     loadingStops = true;
+    const fallback = () => {
+      stopLayer = null;
+      if (!gone) map.setPaintProperty('stop', 'icon-opacity', 1);
+    };
     import('./stops3d.js').then(({ createStopLayer }) => {
       if (gone) return;
       stopLayer = createStopLayer({
         ML, url: new URL('../assets/models/heart-stop.glb', import.meta.url).href,
         colours,
         heightAt: altitude, terrainOn: () => !!map.getTerrain(), shown: () => true,
-        motion: () => !reduced(),
+        floating: true, motion: () => !HWUI.reduced(),
         ambient: () => true, night: () => false, glowStrength: 0.32,
         onReady: () => {
           if (gone) return;
@@ -358,10 +368,10 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
           modelKeys = '';
           visibleStops();
         },
-        onError: () => { stopLayer = null; }
+        onError: fallback
       });
-      map.addLayer(stopLayer, 'stop');
-    }).catch(() => { stopLayer = null; });
+      map.addLayer(stopLayer);
+    }).catch(fallback);
   }
   map.on('click', e => {
     if (!ready || gone) return;
@@ -391,7 +401,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     map, refresh,
     showAvatar, hideAvatar,
     heartOffset(row) {
-      const q = map.project([row.lng,row.lat]);
+      const q = map.project([wrapNear(row.lng,map.getCenter().lng),row.lat]);
       return [Math.round(q.x-container.clientWidth/2), Math.round(q.y-container.clientHeight/2-26)];
     },
     set3D(on) {
@@ -433,6 +443,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     destroy() {
       if (gone) return;
       gone = true;
+      unsubscribeMotion();
       hideAvatar();
       for (const marker of heartButtons.values()) marker.remove();
       heartButtons.clear();

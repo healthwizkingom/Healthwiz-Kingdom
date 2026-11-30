@@ -15,9 +15,8 @@
 //   * about 1,400 triangles a stop, every stop an instance of the same three meshes (three per difficulty for the tinted
 //     ones, one white): about 13 draw calls for all of them, however many stops there are;
 //   * the map must redraw for anything to move, and a redraw is the whole 3D scene, so the animation redraws it 15 times a
-//     second at most, only while the map is on screen and the page is visible, never with reduced motion, still mode or
-//     Performance mode (the stops then stand as discs with their hearts), and it gives up on its own if the map cannot keep
-//     up (the selected stop alone keeps playing; the Layers panel's effects switch turns the others off by hand).
+//     second at most while the map is on screen and the page is visible. Reduced motion and still mode hold the 3D heart
+//     in place. The campus animation also pauses in Performance mode or when frames stay slow.
 // The HTML markers stay as the tap targets, labels and selection rings (./map.js hides their drawn heart when this is
 // ready); a marker that is hidden (search, Layers panel, a cluster) hides its stop.
 // The glow: a soft halo around the disc (always turned to the viewer) and a pool of light on the ground under it, both in the
@@ -62,7 +61,7 @@ void hwAnim(inout vec3 p, inout vec3 n) {
   }
 }`;
 
-/** opts: {ML, url, colours: {1,2,3: css colour}, heightAt(lng, lat), terrainOn(), shown(key), motion(), ambient(), night(), onReady(), onError(e)} */
+/** opts: {ML, url, colours, heightAt(lng, lat), terrainOn(), shown(key), motion(), ambient(), night(), floating?, onReady(), onError(e)} */
 export function createStopLayer(opts) {
   let glowTex = null, glowM = {}, poolM = {};
   let renderer, scene, camera, map = null, geos = null, mats = {}, whiteM = null, list = [], sel = null, loaded = false, timer = null, hemi, key;
@@ -124,7 +123,7 @@ export function createStopLayer(opts) {
     if (!built) return;
     const ambient = loaded && opts.motion() && opts.ambient() && !gaveUp;
     for (const s of list) {
-      const on = loaded && opts.motion() && (ambient || s.key === sel) ? 1 : 0;
+      const on = !opts.floating && loaded && opts.motion() && (ambient || s.key === sel) ? 1 : 0;
       built.body[s.cat].geometry.attributes.aAnim.array[s.i] = on; built.tint[s.cat].geometry.attributes.aAnim.array[s.i] = on; built.white.geometry.attributes.aAnim.array[s.gi] = on;
     }
     for (const g of [built.body, built.tint]) Object.values(g).forEach(m => { m.geometry.attributes.aAnim.needsUpdate = true; });
@@ -161,12 +160,14 @@ export function createStopLayer(opts) {
   // the page visible. If the frames come slower than SLOW for a couple of seconds the ambient animation stops (the selected one
   // keeps playing) rather than make the page lag.
   function loop() {
-    const want = loaded && opts.motion() && onScreen && !document.hidden && (!!sel || (opts.ambient() && !gaveUp));
+    const want = loaded && (!opts.floating || list.length > 0) && opts.motion() && onScreen && !document.hidden &&
+      (!!sel || (opts.ambient() && !gaveUp));
     if (want && !timer) { slow = fast = 0; lastRender = 0; timer = setInterval(() => map && map.triggerRepaint(), TICK); }
     else if (!want && timer) { clearInterval(timer); timer = null; }
     animate();
   }
   const model = new THREE.Matrix4(), QUAD = new THREE.PlaneGeometry(1, 1), EYE = new THREE.Vector3(), O = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), L = new THREE.Matrix4(), Q = new THREE.Quaternion();
+  const RIGHT = new THREE.Vector3(), TILT = new THREE.Quaternion();
   const M = new THREE.Matrix4(), P = new THREE.Vector3(), S = new THREE.Vector3(), QY = new THREE.Quaternion(), QF = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   let io = null; const vis = () => loop();
   return {
@@ -194,37 +195,52 @@ export function createStopLayer(opts) {
         opts.onReady && opts.onReady();
       }, undefined, e => opts.onError && opts.onError(e));
     },
-    render(gl, { modelViewProjectionMatrix }) {
-      if (!loaded || !list.length || !built) return;
+    render(gl, { defaultProjectionData }) {
+      if (!loaded || !list.length || !built || defaultProjectionData.projectionTransition > 0) return;
       const now = performance.now();
-      if (timer && lastRender && U.hold == null) { // the animation's own cadence: frames slower than SLOW, over about two seconds, and it stops
+      if (!opts.floating && timer && lastRender && U.hold == null) { // the campus animation pauses when frames stay slow
         const dt = now - lastRender;
         if (dt < 1000) { if (dt > SLOW) { slow++; fast = 0; } else if (++fast > 4) slow = Math.max(0, slow - 1); if (slow > 12 && !sel) { gaveUp = true; loop(); } }
       }
       lastRender = now;
       U.uTime.value = U.hold != null ? U.hold : (now - t0) / 1000;
-      camera.projectionMatrix.fromArray(modelViewProjectionMatrix).multiply(model);
+      // The model uses normalized Mercator coordinates, not the map's world-pixel coordinates.
+      camera.projectionMatrix.fromArray(defaultProjectionData.mainMatrix).multiply(model);
       const z = map.getZoom(), lat = map.getCenter().lat, mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, z));
       const t = U.uTime.value, mov = opts.motion(), face = -map.getBearing() * Math.PI / 180;
       // the halos face the camera: from the target, the camera is up by the pitch and back against the bearing
       const b = map.getBearing() * Math.PI / 180, p = map.getPitch() * Math.PI / 180;
       EYE.set(-Math.sin(b) * Math.sin(p), Math.cos(p), Math.cos(b) * Math.sin(p)); Q.setFromRotationMatrix(L.lookAt(EYE, O, UP));
+      if (opts.floating) {
+        // Lean toward the camera in a flat view so the heart still has a visible face.
+        RIGHT.set(Math.cos(b), 0, Math.sin(b));
+        TILT.setFromAxisAngle(RIGHT, -Math.max(0, Math.PI / 3 - p));
+      }
       const sc = PX * mpp; // metres: one fixed size on screen
       for (const s of list) {
         const shown = opts.shown(s.key); s.g.visible = shown;
         if (shown) { s.g.scale.setScalar(sc); s.g.position.y = ground(s); }
         const ang = mov ? s.phase + t * (s.key === sel ? 4.2 : .7) : face; // still: the stop faces the viewer
         QY.setFromAxisAngle(UP, ang);
+        if (opts.floating) QY.premultiply(TILT);
         const k = shown ? sc : 0, gp = s.g.position;
+        const groundY = gp.y;
+        if (opts.floating && mov) gp.y += (.11 + .07 * Math.sin(2.5 * t + s.phase)) * k;
         S.setScalar(k); M.compose(gp, QY, S);
         built.body[s.cat].setMatrixAt(s.i, M); built.tint[s.cat].setMatrixAt(s.i, M); built.white.setMatrixAt(s.gi, M);
         P.set(gp.x, gp.y + DISC_Y * k, gp.z); S.setScalar(k * 1.25); M.compose(P, Q, S); built.halo[s.cat].setMatrixAt(s.i, M);
-        P.set(gp.x, gp.y + .02 * k, gp.z); S.setScalar(k * 1.1); M.compose(P, QF, S); built.pool[s.cat].setMatrixAt(s.i, M);
+        P.set(gp.x, groundY + .02 * k, gp.z); S.setScalar(k * 1.1); M.compose(P, QF, S); built.pool[s.cat].setMatrixAt(s.i, M);
       }
       for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { m.instanceMatrix.needsUpdate = true; });
       built.white.instanceMatrix.needsUpdate = true;
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      if (opts.floating) {
+        // The World hearts are the final overlay. Give their meshes a clean depth buffer
+        // so buildings cannot cover the tap target and the meshes still occlude one another.
+        renderer.state.buffers.depth.setMask(true);
+        renderer.clearDepth();
+      }
       renderer.render(scene, camera);
     },
     onRemove() {
@@ -236,7 +252,14 @@ export function createStopLayer(opts) {
       renderer && renderer.dispose(); loaded = false; map = null; built = null;
     },
     /** The stops: [{key, lng, lat, cat: 1|2|3}]. */
-    set(stops) { list = stops.map(s => ({ ...s })); if (loaded) build(); map && map.triggerRepaint(); },
+    set(stops) {
+      list = stops.map(s => ({ ...s }));
+      if (loaded) {
+        build();
+        if (opts.floating) loop();
+      }
+      map && map.triggerRepaint();
+    },
     select(k) { sel = k || null; loop(); map && map.triggerRepaint(); },
     /** The terrain was switched, the motion setting, the Layers panel's effects or the look changed. */
     replace() { if (loaded && built) place(); if (opts.ambient() && opts.motion()) gaveUp = false; loop(); map && map.triggerRepaint(); },
