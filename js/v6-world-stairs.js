@@ -5,7 +5,7 @@ const HWWorldStairs = (() => {
   const cache = new Map();
   const el = id => document.getElementById('world-' + id);
   const rpc = (name, body, auth = true) =>
-    HWCloud.api('/rest/v1/rpc/hw_' + (['visible','submit'].includes(name)?'rated_':'') + 'stairs_' + name, { method: 'POST', body, auth, ms: 8000 });
+    HWCloud.api('/rest/v1/rpc/hw_' + (name==='visible'?'rated_':name==='submit'&&body.photo?'photo_':name==='submit'?'rated_':'') + 'stairs_' + name, { method: 'POST', body, auth, ms: 8000 });
   const signed = () => !!HWCloud.who();
   const button = (action, label) => '<button type="button" class="g" data-a="' + action + '">' + label + '</button>';
   const pick = row => {
@@ -22,6 +22,19 @@ const HWWorldStairs = (() => {
         el('detail')?.focus();
       }
     });
+    const panel = document.getElementById('cmpstop');
+    rpc('photo', { stop:row.id }, false).then(photo => {
+      if (typeof photo !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(photo)) return;
+      if (selected !== row || HWCampusStop.current !== row.id || !panel?.isConnected) return;
+      const frame = panel.querySelector('.cmpphoto');
+      if (!frame) return;
+      const image = document.createElement('img');
+      image.className = 'cmpimg';
+      image.alt = 'Photo of ' + row.name;
+      frame.classList.add('has');
+      frame.replaceChildren(image);
+      image.src = 'data:image/jpeg;base64,' + photo;
+    }).catch(() => {});
   };
   let redraw, full = false;
   function setFull(on) {
@@ -142,15 +155,48 @@ const HWWorldStairs = (() => {
     if (node) node.textContent = value;
   }
 
+  async function encodePhoto(file) {
+    if (file.size > 20 * 1024 * 1024) throw new Error('Choose a photo under 20 MB.');
+    let image;
+    try { image = await createImageBitmap(file); }
+    catch (_) { throw new Error('Could not open this photo. Try a JPEG, PNG, or WebP image.'); }
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 960 / Math.max(image.width,image.height));
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    image.close();
+    // Re-encoding removes camera metadata, including GPS coordinates.
+    const data = canvas.toDataURL('image/jpeg',0.78).split(',')[1];
+    if (!data || data.length > 480000) throw new Error('This photo is too large. Try a smaller image.');
+    return data;
+  }
+
   function bind() {
     form('jump', values => jump(+values.lng, +values.lat));
+    const upload = el('submit');
+    if (upload) for (const input of upload.querySelectorAll('input[type=file]')) {
+      input.onchange = () => {
+        if (!input.files.length) return;
+        for (const other of upload.querySelectorAll('input[type=file]')) if (other !== input) other.value = '';
+      };
+    }
     form('submit', async (v, node) => {
       try {
         if (HWCampus.points().some(p => HWGps.dist(+v.lat,+v.lng,p.lat,p.lng) < 12)) {
           result('submit-result', 'There is already a KMKU stop within 12 metres.');
           return;
         }
-        await rpc('submit', { label: v.name, details: v.notes, count_steps: v.steps === '' ? null : +v.steps, lng: +v.lng, lat: +v.lat, intensity: v.intensity || null });
+        const file = [v.camera,v.picture].find(item => item?.size);
+        let photo;
+        if (file) {
+          try { photo = await encodePhoto(file); }
+          catch (e) { result('submit-result',e.message); return; }
+        }
+        await rpc('submit', { ...(photo ? {photo} : {}), label: v.name, details: v.notes, count_steps: v.steps === '' ? null : +v.steps, lng: +v.lng, lat: +v.lat, intensity: v.intensity || null });
         node.reset();
         result('submit-result', 'Submitted for review. The stop will appear after approval.');
       } catch (e) { result('submit-result', e.code === 'http' ? e.message : 'Could not submit. Check your connection and sign-in, then try again.'); }
@@ -229,7 +275,7 @@ const HWWorldStairs = (() => {
       + (signed() ? '<details id="world-submit-panel"><summary>Submit a staircase</summary><p>Choose a public staircase. Pan to the bottom of the stairs and use the map centre, or adjust the coordinates below. The submitted position becomes public after approval.</p>'
         + '<form id="world-submit">'+button('worldcenter','Use map centre')+coords()
         + '<label>Name<input name="name" required minlength="3" maxlength="100"></label><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
-        + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Submit for review</button></form>'
+        + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><fieldset><legend>Photo of the staircase (optional)</legend><p>The photo becomes public if your stop is approved. Choose a photo without people or personal details.</p><label>Take a photo<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Choose a photo<input type="file" name="picture" accept="image/*"></label></fieldset><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Submit for review</button></form>'
         + status('submit-result')+button('worldmine','Check my submissions')+status('mine')+'</details>' : '<p>Sign in from Settings to submit a staircase.</p>')+'</div>';
   }
   acts.worldmine = async () => {

@@ -116,3 +116,12 @@ Request a fresh email link after saving the settings. Public email delivery
 needs a configured SMTP provider. Google sign-in needs its own OAuth setup.
 The four Edge Functions are deployed to this project and need its own
 `GEMINI_API_KEY` secret before the AI features can be verified.
+
+## Shared staircase photos
+
+A submission can include a camera photo or an existing image. The browser scales
+it to at most 960 pixels on the longest edge and re-encodes it as JPEG to remove
+camera metadata. The photo and stop are saved in one transaction. The public map
+fetches the image only when someone opens the heart panel, and only while the stop
+is approved. Moderators can inspect the pending JPEG through the database before
+approving the stop. Photo records are removed when their stops are deleted.

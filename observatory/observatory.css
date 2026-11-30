@@ -153,7 +153,13 @@ html.hw-q-performance .stm .hrt{animation:none} /* Performance mode: the hearts 
 }
 
 .world-stairs .world-full { right:auto; left:max(10px,env(safe-area-inset-left)); }
-.world-stairs .world-heart-button { width:54px; height:66px; padding:0; border:0; background:transparent; box-shadow:none; cursor:pointer; }
+html .cmpcard .stm,
+html .cmpcard .stm:is(:hover,:active,:focus-visible) { background:none; box-shadow:none; filter:none; backdrop-filter:none; }
+html .world-stairs .world-heart-button,
+html .world-stairs .world-heart-button:is(:hover,:active,:focus-visible) {
+  width:54px; height:66px; padding:0; margin:0; border:0; background:none;
+  box-shadow:none; filter:none; backdrop-filter:none; cursor:pointer; transition:none;
+}
 .world-stairs .world-heart-button:focus-visible { outline:2px solid #f6c94f; }
 
 .world-map-menu summary { list-style:none; cursor:pointer; }

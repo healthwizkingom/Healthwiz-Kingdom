@@ -51,6 +51,7 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
 }
 test('390px World view loads, saves, submits, handles failure and returns to KMKU', async () => {
   const calls = [];
+  let photo;
   const id = 'c36f047b-6668-455d-803d-78ef91739701';
   const { page, ctx, reqs, errors } = await openHttp({
     viewport: { width:390, height:844 },
@@ -63,6 +64,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       await page.route('**/data/campus-osm.geojson', route => route.abort());
       await page.exposeFunction('stairRequest', (path, options) => {
         calls.push({ path, ...options });
+        if (path.endsWith('_photo')) return photo;
         if (!path.endsWith('_visible')) return id;
         if (options.body.w < 0) throw new Error('offline');
         return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, intensity:'VIGOROUS', lat:35, lng:139 }];
@@ -100,8 +102,21 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.waitForSelector('#world-slot .world-stops3d', { timeout: 30000 });
     assert.ok(reqs.some(url => /heart-stop[.]glb$/.test(url)));
     await page.getByRole('button', { name:'Public park steps', exact:true }).waitFor();
-    // The test stop is at the camera center after the coordinate jump.
-    await page.getByRole('button', { name:'Open stop: Public park steps' }).click();
+    photo = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 30;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#567abc';
+      ctx.fillRect(0,0,30,30);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    const marker = page.getByRole('button', { name:'Open stop: Public park steps' });
+    assert.deepEqual(await marker.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundImage,style.backgroundColor,style.boxShadow];
+    }), ['none','rgba(0, 0, 0, 0)','none']);
+    await marker.click();
+    await page.waitForFunction(() => document.querySelector('#cmpstop img.cmpimg')?.naturalWidth === 30);
     await page.getByRole('dialog', { name:'Public park steps' }).waitFor();
     await page.getByRole('button', { name:'Close and go back to the map' }).press('Escape');
     await page.locator('#cmpstop').waitFor({ state:'hidden' });
@@ -129,10 +144,14 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.getByRole('button', { name:'Use map centre' }).click();
     await page.locator('#world-submit [name=name]').fill('Another public staircase');
     await page.locator('#world-submit [name=intensity]').selectOption('MILD');
+    await page.locator('#world-submit [name=picture]').setInputFiles({
+      name:'stairs.jpg', mimeType:'image/jpeg', buffer:Buffer.from(photo,'base64')
+    });
     await page.getByRole('button', { name:'Submit for review' }).click();
     await page.getByText('Submitted for review.', { exact:false }).waitFor();
     assert.equal(calls.find(c => c.path.endsWith('_submit')).body.count_steps, null);
     assert.equal(calls.find(c => c.path.endsWith('_submit')).body.intensity, 'MILD');
+    assert.equal(Buffer.from(calls.find(c => c.path.endsWith('_submit')).body.photo,'base64').subarray(0,3).toString('hex'), 'ffd8ff');
     assert.equal(calls.find(c => c.path.endsWith('_visible')).auth, false);
     await jump('40','-73');
     await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();

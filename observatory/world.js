@@ -18,6 +18,7 @@ export function createWorld({ container, browse, select, basemap }) {
     antialias: !document.documentElement.classList.contains('hw-q-performance'), fadeDuration: 0, attributionControl: false,
     style: {
       version: 8,
+      light: { anchor:'map', color:'#fff4e4', intensity:0.42, position:[1.5,215,45] },
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: 17 }
@@ -96,7 +97,7 @@ export function createWorld({ container, browse, select, basemap }) {
       if (heartButtons.has(row.id)) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'world-heart-button';
+      btn.className = 'g world-heart-button';
       btn.setAttribute('aria-label', 'Open stop: ' + row.name);
       btn.title = row.name;
       btn.onclick = e => {
@@ -156,8 +157,6 @@ export function createWorld({ container, browse, select, basemap }) {
       const c = document.createElement('canvas');
       c.width = c.height = 24;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#202944';
-      ctx.fillRect(0,0,24,24);
       ctx.fillStyle = color;
       heart.forEach((row,y) => [...row].forEach((pixel,x) => { if (pixel === '#') ctx.fillRect(1+x*3,3+y*3,3,3); }));
       map.addImage(id, ctx.getImageData(0,0,24,24));
@@ -176,7 +175,7 @@ export function createWorld({ container, browse, select, basemap }) {
     });
     const ground = 'world-vector-ground';
     map.addLayer({ id:ground, type:'background', layout:{ visibility:'none' },
-      paint:{ 'background-color':'#ede9df' } }, 'cluster');
+      paint:{ 'background-color':'#e9e7dd' } }, 'cluster');
     map.on('sourcedata', e => {
       if (!gone && e.sourceId === 'buildings' && e.tile?.state === 'loaded' &&
           map.getLayoutProperty(ground,'visibility') === 'none') {
@@ -185,30 +184,38 @@ export function createWorld({ container, browse, select, basemap }) {
       }
     });
     for (const [id, sourceLayer, color] of [
-      ['land-use','landuse','#ddd8ce'], ['land-cover','landcover','#c3d8b0'],
-      ['parks','park','#b4d3a8'], ['water','water','#8abedc']
+      ['land-cover','landcover',['match',['get','class'],'wood','#acc49e','grass','#c5d6ac','sand','#e4dac2','ice','#f4f7f7','#d8dec9']],
+      ['land-use','landuse',['match',['get','class'],'residential','#dfdbd4','industrial','#d7d3d2','cemetery','#c2cfb6','pitch','#b2c9a3','school','#e5dccd','#e4e1d8']],
+      ['parks','park','#bdd0ad'], ['water','water','#87b6ce']
     ]) {
       map.addLayer({ id, type:'fill', source:'buildings', 'source-layer':sourceLayer,
         paint:{ 'fill-color':color } }, 'cluster');
     }
-    const width = ['interpolate',['linear'],['zoom'],5,0.4,12,1.8,18,13];
-    for (const [id, color, scale] of [['road-edge','#c2b6a7',1.4],['road-surface','#fffaf0',1]]) {
-      map.addLayer({ id, type:'line', source:'buildings', 'source-layer':'transportation',
-        minzoom:7, filter:['==',['geometry-type'],'LineString'],
-        layout:{ 'line-join':'round', 'line-cap':'round' },
-        paint:{ 'line-color':color, 'line-width':['*',width,scale] } }, 'cluster');
+    const mainRoad = ['in',['get','class'],['literal',['motorway','trunk','primary','secondary']]];
+    const footpath = ['in',['get','class'],['literal',['path','track']]];
+    for (const [id, filter, minzoom, widths, colors] of [
+      ['local-roads', ['all',['!',mainRoad],['!',footpath]], 11, [0.9,8], ['#c5baaa','#fffdf5']],
+      ['main-roads', mainRoad, 6, [1.5,13], ['#bc9e77','#f5dfad']],
+      ['paths', footpath, 14, [0.6,2.5], ['#cdc0aa','#ece1cb']]
+    ]) {
+      for (const [part,color,scale] of [['edge',colors[0],1.45],['surface',colors[1],1]]) {
+        map.addLayer({ id:id+'-'+part, type:'line', source:'buildings', 'source-layer':'transportation',
+          minzoom, filter:['all',['==',['geometry-type'],'LineString'],filter],
+          layout:{ 'line-join':'round', 'line-cap':'round' },
+          paint:{ 'line-color':color, 'line-width':['interpolate',['exponential',1.5],['zoom'],12,widths[0]*scale,18,widths[1]*scale] } }, 'cluster');
+      }
     }
     map.addLayer({ id:'world-building-footprints', type:'fill', source:'buildings',
-      'source-layer':'building', minzoom:13, paint:{ 'fill-color':'#c7bcc7' } }, 'cluster');
+      'source-layer':'building', minzoom:13, paint:{ 'fill-color':'#c3b9b0' } }, 'cluster');
     map.addLayer({
       id: 'world-buildings', type: 'fill-extrusion', source: 'buildings', 'source-layer': 'building', minzoom: 14,
       filter: ['!', ['has', 'hide_3d']],
       layout: { visibility: in3D ? 'visible' : 'none' },
       paint: {
-        'fill-extrusion-color': '#b6a8c8',
+        'fill-extrusion-color': '#d3c5b5',
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
-        'fill-extrusion-opacity': 0.86
+        'fill-extrusion-opacity': 1
       }
     }, 'cluster');
     map.addSource('world-elevation', {
@@ -240,7 +247,7 @@ export function createWorld({ container, browse, select, basemap }) {
         colours,
         heightAt: altitude, terrainOn: () => !!map.getTerrain(), shown: () => true,
         motion: () => !reduced(),
-        ambient: () => true, night: () => true,
+        ambient: () => true, night: () => false, glowStrength: 0.32,
         onReady: () => {
           if (gone) return;
           container.classList.add('world-stops3d');

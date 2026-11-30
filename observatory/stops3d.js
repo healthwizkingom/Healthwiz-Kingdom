@@ -152,8 +152,8 @@ export function createStopLayer(opts) {
   function tint(night) {
     for (const [c, m] of Object.entries(mats)) m.emissive.set(opts.colours[c]).multiplyScalar(night ? .6 : .38);
     if (whiteM) whiteM.emissive.set(0xffffff).multiplyScalar(night ? .3 : .12);
-    for (const m of Object.values(glowM)) m.opacity = night ? .6 : .7;
-    for (const m of Object.values(poolM)) m.opacity = night ? .6 : .55;
+    for (const m of Object.values(glowM)) m.opacity = (night ? .6 : .7) * (opts.glowStrength ?? 1);
+    for (const m of Object.values(poolM)) m.opacity = (night ? .6 : .55) * (opts.glowStrength ?? 1);
     if (hemi) hemi.intensity = night ? 1.6 : 2.2;
     if (key) key.intensity = night ? 1.6 : 2.6;
   }
