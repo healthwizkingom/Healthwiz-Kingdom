@@ -29,9 +29,26 @@ export function createWorld({ container, browse, select, basemap }) {
   map.addControl(new ML.AttributionControl({ compact: false }), 'bottom-right');
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
-  let ready = false, gone = false, rows = [], lastData;
+  let ready = false, gone = false, rows = [], lastData, stopLayer = null, modelKeys = '';
+  const visibleStops = () => {
+    if (!stopLayer || !ready || gone || !map.getLayer('stop')) return;
+    const ids = new Set(map.queryRenderedFeatures({ layers: ['stop'] }).map(f => f.properties.id));
+    const visible = rows.filter(row => ids.has(row.id));
+    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat]));
+    if (key === modelKeys) return;
+    modelKeys = key;
+    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: 2, dx: 0 })));
+  };
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
   map.on('moveend', refresh);
+  let lastVisibilityCheck = 0;
+  map.on('render', () => {
+    const now = performance.now();
+    if (stopLayer && now - lastVisibilityCheck >= 250) {
+      lastVisibilityCheck = now;
+      visibleStops();
+    }
+  });
   map.on('error', e => { if (!gone) basemap(e.sourceId === 'buildings' ? '3D buildings are unavailable. The map and staircase list remain available.' : 'Map tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
   map.on('sourcedata', e => {
     if (!gone && e.sourceId === 'base' && e.tile?.state === 'loaded') basemap('');
@@ -71,6 +88,25 @@ export function createWorld({ container, browse, select, basemap }) {
         'fill-extrusion-opacity': 0.86
       }
     }, 'cluster');
+    import('./stops3d.js').then(({ createStopLayer }) => {
+      if (gone) return;
+      stopLayer = createStopLayer({
+        ML, url: new URL('../assets/models/heart-stop.glb', import.meta.url).href,
+        colours: { 1: '#79d7bd', 2: '#d484cf', 3: '#ef8e86' },
+        heightAt: () => 0, terrainOn: () => false, shown: () => true,
+        motion: () => !matchMedia('(prefers-reduced-motion: reduce)').matches && !/\bhw-(still|q-performance)\b/.test(document.documentElement.className),
+        ambient: () => true, night: () => true,
+        onReady: () => {
+          if (gone) return;
+          container.classList.add('world-stops3d');
+          map.setPaintProperty('stop', 'icon-opacity', 0.01);
+          modelKeys = '';
+          visibleStops();
+        },
+        onError: () => { stopLayer = null; }
+      });
+      map.addLayer(stopLayer, 'stop');
+    }).catch(() => { stopLayer = null; });
   });
   map.on('click','stop', e => select(rows.find(row => row.id === e.features[0].properties.id)));
   map.on('click','cluster', async e => {
@@ -94,6 +130,8 @@ export function createWorld({ container, browse, select, basemap }) {
       if (key !== lastData) {
         lastData = key;
         map.getSource('stairs').setData(data);
+        modelKeys = '';
+        if (stopLayer) stopLayer.set([]);
       }
     },
     destroy() {

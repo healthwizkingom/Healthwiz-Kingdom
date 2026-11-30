@@ -90,6 +90,8 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       await form.locator('button').click();
     };
     await jump('35','139');
+    await page.waitForSelector('#world-slot .world-stops3d', { timeout: 30000 });
+    assert.ok(reqs.some(url => /heart-stop[.]glb$/.test(url)));
     await page.getByRole('button', { name:'Public park steps' }).click();
     assert.match(await page.locator('#world-detail').textContent(), /Step count unavailable.*<b>Public path<[/]b>/s);
     await page.locator('#ss').fill('24');
@@ -119,7 +121,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await jump('40','-73');
     await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.ok(!reqs.some(url => /campus-osm|[.]glb$/.test(url)));
+    assert.ok(!reqs.some(url => /campus-osm|campus[^/]*[.]glb$/.test(url)));
     await page.getByRole('button', { name:'Return to KMKU' }).click();
     await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
     assert.equal(await page.evaluate(() => HWCampusData.record('ST14').id), 'ST14');
