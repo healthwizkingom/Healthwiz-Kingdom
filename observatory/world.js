@@ -10,7 +10,7 @@ export function createWorld({ container, browse, select, basemap }) {
   const ML = window.maplibregl;
   const map = new ML.Map({
     container, center: [100.5385, 5.3505], zoom: 4,
-    maxZoom: 19, maxPitch: 0, dragRotate: false, pitchWithRotate: false,
+    maxZoom: 19, maxPitch: 65, pitch: 55, bearing: -15, dragRotate: true, pitchWithRotate: true, touchPitch: true,
     pixelRatio: 1, fadeDuration: 0, attributionControl: false,
     style: {
       version: 8,
@@ -27,12 +27,12 @@ export function createWorld({ container, browse, select, basemap }) {
     }
   });
   map.addControl(new ML.AttributionControl({ compact: false }), 'bottom-right');
-  map.addControl(new ML.NavigationControl({ showCompass: false }), 'top-right');
+  map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
   let ready = false, gone = false, rows = [], lastData;
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
   map.on('moveend', refresh);
-  map.on('error', () => { if (!gone) basemap('Basemap tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
+  map.on('error', e => { if (!gone) basemap(e.sourceId === 'buildings' ? '3D buildings are unavailable. The map and staircase list remain available.' : 'Map tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
   map.on('sourcedata', e => {
     if (!gone && e.sourceId === 'base' && e.tile?.state === 'loaded') basemap('');
   });
@@ -57,6 +57,20 @@ export function createWorld({ container, browse, select, basemap }) {
       attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
     });
     map.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'cluster');
+    map.addSource('buildings', {
+      type: 'vector', url: 'https://tiles.openfreemap.org/planet',
+      attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
+    });
+    map.addLayer({
+      id: 'world-buildings', type: 'fill-extrusion', source: 'buildings', 'source-layer': 'building', minzoom: 14,
+      filter: ['!', ['has', 'hide_3d']],
+      paint: {
+        'fill-extrusion-color': '#b6a8c8',
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
+        'fill-extrusion-opacity': 0.86
+      }
+    }, 'cluster');
   });
   map.on('click','stop', e => select(rows.find(row => row.id === e.features[0].properties.id)));
   map.on('click','cluster', async e => {
@@ -68,6 +82,7 @@ export function createWorld({ container, browse, select, basemap }) {
   });
   return {
     map, refresh,
+    set3D(on) { map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -15 : 0, duration: 0 }); },
     show(stops) {
       rows = stops;
       if (!ready) return;

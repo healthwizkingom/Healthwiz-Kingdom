@@ -57,6 +57,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     init: () => { navigator.geolocation.getCurrentPosition = (_, deny) => deny({ code:1 }); },
     route: async page => {
       await page.route('https://tile.openstreetmap.org/**', r => r.abort());
+      await page.route('https://tiles.openfreemap.org/**', r => r.abort());
       // Campus WebGL is covered separately. Exercise the campus fallback on return.
       await page.route('**/data/campus-osm.geojson', route => route.abort());
       await page.exposeFunction('stairRequest', (path, options) => {
@@ -76,6 +77,9 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       acts.cmpworld();
     });
     await page.waitForSelector('#world-slot canvas');
+    await page.waitForFunction(() => document.querySelector('#world-slot .maplibregl-canvas'));
+    await page.getByRole('button', { name:'2D view' }).click();
+    await page.getByRole('button', { name:'3D view' }).click();
     await page.getByRole('button', { name:'Use my location' }).click();
     await page.getByText('Device location is unavailable.', { exact:false }).waitFor();
     const jump = async (lat, lng) => {

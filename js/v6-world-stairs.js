@@ -185,8 +185,8 @@ const HWWorldStairs = (() => {
       + '<div class="row">'+button('worldcasual','Log a climb')+button('worldworkout','Log a workout')+'</div>'
       + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true })
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>' : '';
-    return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldrefresh','Refresh stops')+'</div>'
-      + '<p>Drag or zoom to explore. Gold hearts mark stops where you logged a climb.</p>'
+    return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldrefresh','Refresh stops')+button('world3d','3D view')+button('world2d','2D view')+'</div>'
+      + '<p>Drag or zoom to explore. 3D buildings appear when you zoom in; their heights depend on available map data. Gold hearts mark stops where you logged a climb.</p>'
       + '<div class="cmpstage"><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div></div>'
       + status('location')+status('tiles')+status('status')
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
@@ -212,6 +212,8 @@ const HWWorldStairs = (() => {
       f.elements.lat.value = c.lat.toFixed(6);
     }
   };
+  acts.world3d = () => controller?.set3D(true);
+  acts.world2d = () => controller?.set3D(false);
   acts.worldlocate = () => locate(true);
   acts.worldrefresh = () => { cache.clear(); controller?.refresh(); };
   acts.worldcasual = () => { workout = false; redraw(); };
