@@ -177,6 +177,8 @@ The scripts are classic `<script>` tags that share one global scope, so keep the
 
 ## Campus Health Observatory (map)
 
+**Explore world stairs** opens a flat MapLibre view with shared community stops and local workout logging. Use **Return to KMKU** for the full campus scene. See the [global stairs compatibility checklist and setup](docs/GLOBAL_STAIRS_COMPATIBILITY.md) for moderation, tile terms, and availability.
+
 **Stairs is a section of this page.** Where the file list above says "the Stairs page", it means the collapsible "Stairs" section under the Observatory (`js/v6-campus-stairs.js`). The Health Hall card "Stairs" opens this page with the section open; the Campus door shows it collapsed. The routes `stair` and `pulse` and the address `#stairs` open it too. The data is unchanged: the same `stair` and `pulse` entries and the same storage keys.
 
 The 'campus' page (`js/v6-campus.js`) shows the campus staircases on a MapLibre map drawn from the OpenStreetMap export,

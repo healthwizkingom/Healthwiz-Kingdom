@@ -99,6 +99,7 @@ const STUDY=[{k:'A',n:'Generator stairs',id:'ST20',rise:.169,run:.311,hyp:.354,t
   {k:'B',n:'Block Kenanga stairs',id:'ST14',rise:.149,run:.300,hyp:.335,th:26.43,rank:'Mild'}];
 
 /* ---------- page state (memory; the workout draft also survives a refresh of this tab) ---------- */
+let sharedStop=null;
 let pick=null; // id of the stairway the user chose (or checked in at); nothing is pre-selected
 let half='casual'; // which half of the page is shown: 'casual' | 'workout'
 const C={steps:'',climbs:'',d:'',t:'',r:null};
@@ -107,7 +108,7 @@ const C={steps:'',climbs:'',d:'',t:'',r:null};
 const W0=()=>({lgB:'',lgA:'',prof:0,hrB:'',hrA:'',hrR1:'',steps:'',climbs:'',r:null,dur:'',durSet:0,ms:0,since:null,hrBd:0,hrAd:0,hrBc:0,hrAc:0,hrR1c:0,cLo:'',cAv:'',cHi:'',cSet:0,cDev:0,cl:null});
 let W=(()=>{try{const o=JSON.parse(sessionStorage.getItem(DK)||'null');return isO(o)?Object.assign(W0(),o,{since:null}):W0()}catch(e){return W0()}})();
 const keepW=()=>{try{sessionStorage.setItem(DK,JSON.stringify(W))}catch(e){}};
-const stair=()=>STAIRS.find(s=>s.id===pick)||null;
+const stair=()=>sharedStop?.id===pick?sharedStop:STAIRS.find(s=>s.id===pick)||null;
 const secsW=()=>(W.ms+(W.since?Date.now()-W.since:0))/1000;
 const mins=s=>Math.round(s/30)/2; // whole half-minutes
 const two=n=>(n<10?'0':'')+n,clock=s=>{s=Math.floor(s);return Math.floor(s/60)+':'+two(s%60)};
@@ -142,6 +143,7 @@ function recAvg(L){const D=L.filter(s=>s.kind==='workout'&&s.hrA&&s.hrR1).map(s=
 
 /** The staircase these forms log for: the one picked on the Observatory map (no list to scroll). */
 function picker(){const q=stair();
+  if(q?.shared)return '<p class="stloc"><b>'+esc(q.name)+'</b> · Community staircase · Angle and effort category unavailable.</p>';
   return '<p class="stloc">'+ico('map')+' '+(q?'<b>'+esc(q.name)+'</b> · '+CATN[bandOf(q.angle)]+' · θ '+deg(q.angle)+' (real) · '+(hasXY(q)?q.lat.toFixed(5)+', '+q.lng.toFixed(5):'no map coordinates')
     :'<span class="mut">No staircase picked yet. Tap one on the map, or search for it on the map, or check in by GPS.</span>')+'</p>'
     +'<p class="stnote mut">'+STAIRS.length+' stairways at Kolej MARA Kulim: '+CATS.map(c=>CATN[c[1]]+' '+stairsOf(c[1]).length).join(' + ')+'. Bands by angle: '+CATS.map(c=>CATN[c[1]]+' '+BAND_RANGE[c[1]]).join(', ')+'. θ = tan⁻¹(rise ÷ run), from the stairway\'s stored data.</p>'}
@@ -181,6 +183,13 @@ acts.stlv=d=>{const k=d.k==='w'?'w':'c',q=fixOf();if(!q)return;const o=cobj(k),n
   document.querySelectorAll('#stcnt-'+k+' [data-a="stlv"]').forEach(b=>{const on=+b.dataset.n===n;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false')});
   k==='w'?INP.stw(h):INP.stc();syncCnt(k)};
 function counter(k){const q=fixOf();if(q||!stair())return counterFixed(k,q);
+  if(stair().shared){
+    const m=CK[k],o=cobj(k);
+    if(o.sharedFor!==pick){o.sharedFor=pick;o.steps='';o.climbs='';o.r='c'}
+    return '<div class="stcnt" id="stcnt-'+k+'"><label>Steps per climb<input id="'+m.s+'" data-in="'+m.i+'" type="number" min="1" max="1000" value="'+esc(o.steps)+'"></label>'
+      +'<label>Number of climbs<input id="'+m.c+'" data-in="'+m.i+'" type="number" min="1" max="500" value="'+esc(o.climbs)+'"></label>'
+      +'<p id="'+m.t+'" role="status">'+totTxt(+o.steps,+o.climbs)+'</p></div>';
+  }
   const m=CK[k],o=cobj(k),sv=+o.steps||0,cv=+o.climbs||0,v=o.steps!==''?+o.steps:null,ri=o.r==='c'?-1:v!=null?inRng(v):-1;
   const chip=(a,t,on,x)=>'<button type="button" class="chip stchip'+(on?' on':'')+'" data-a="'+a+'" data-k="'+k+'"'+x+' aria-pressed="'+(on?'true':'false')+'">'+t+'</button>';
   return '<div class="stcnt" id="stcnt-'+k+'"><div class="stlabr"><b class="stlab" id="stl-'+k+'s">Steps per climb</b>'+ssBtn(k)+'</div><small class="mut">Count the steps from the bottom to the top of one climb. Pick the range that fits.</small>'
@@ -293,7 +302,7 @@ function workout(){const P=PACES[S.pb.pace],q=stair(),run=!!S.pb.on,ds=durW();
   return '<div class="card stcard"><h2>PACE & BREATHE</h2>'
     +'<div id="wk-loc" tabindex="-1">'+picker()+'</div>'
     +'<p>Choose your pace</p><div class="row">'+PACES.map((p,i)=>btn('pace',p[1],'chip'+(S.pb.pace===i?' on':''),' data-i="'+i+'"')).join('')+'</div>PACE'+bar(P[4],'var(--grn)')
-    +cl+'<small>'+(q?esc(q.name)+' ('+CATN[q.cat]+'): ':'')+'your hero takes one step per breath count at the '+P[1]+' pace.</small>'
+    +cl+'<small>'+(q?esc(q.name)+(q.shared?': ':' ('+CATN[q.cat]+'): '):'')+'your hero takes one step per breath count at the '+P[1]+' pace.</small>'
     +'<div id="bz" style="text-align:center">'+(run?bz():'<p class="mut">Press start for the rhythm guide. It also times your workout.</p>')+'</div>'
     +'<div class="sttimer"><small>WORKOUT TIME</small><b class="num" id="wk-time" role="timer">'+clock(secsW())+'</b></div>'
     +'<div class="row" style="margin-top:10px">'+(run?btn('slow','SLOW DOWN','g')+'<button data-a="pstop" style="background:var(--red);color:#fff">STOP ACTIVITY</button>':btn('pstart',W.ms?'RESUME':'START'))+'</div>'
@@ -346,11 +355,11 @@ function chronicle(){const L=all().slice(-10).reverse();
 function gpsCard(){const g=typeof HWGps!=='undefined'?HWGps.card():'';return g?'<div class="card" id="v6gps">'+g+'</div>':''}
 /** The logging forms for one staircase (or none yet), shown in the Observatory's Details: the two halves (casual climb with GPS check-in
     first, or the workout with heart rate), as before, for the staircase picked on the map. */
-function logPanel(id,only){pick=id&&STAIRS.some(s=>s.id===id)?id:null; // the Observatory's selection, or none (the forms then ask for one; LOG BPM works without)
+function logPanel(id,only,stop){sharedStop=stop||null;pick=sharedStop?.id||(id&&STAIRS.some(s=>s.id===id)?id:null); // the Observatory's selection, or none (the forms then ask for one; LOG BPM works without)
   Promise.resolve().then(watch);
   // one half only, for the map's Details sheet (its tabs are the switch): no summary cards; the GPS check-in is the map's
   // NEAREST STAIRS button, and its result (or check-in form) shows here once it has one
-  if(only){half=only==='workout'?'workout':'casual';if(half==='workout')return workout();const g=typeof HWGps!=='undefined'?HWGps.card(true):'';return (g?'<div class="card" id="v6gps" data-c="1">'+g+'</div>':'')+casual()}
+  if(only){half=only==='workout'?'workout':'casual';if(half==='workout')return workout();if(sharedStop)return casual();const g=typeof HWGps!=='undefined'?HWGps.card(true):'';return (g?'<div class="card" id="v6gps" data-c="1">'+g+'</div>':'')+casual()}
   return tabs()+(half==='casual'
     ?'<p id="st-casual" class="stnote">Check in by GPS when you are at the staircase. If GPS is not available, log a climb by hand below.</p>'+gpsCard()+casual()
     :workout())}

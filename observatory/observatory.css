@@ -138,3 +138,16 @@ html.hw-q-performance .stm .hrt{animation:none} /* Performance mode: the hearts 
 .cmpcard .st3d .stm,.st3d .stm{box-shadow:none;background:transparent} /* the app's button shadow, which the drawn heart used to cover */
 .st3d .stm .hrt{animation:none}
 
+
+.world-stairs :is(button,summary) { min-height:44px; }
+.world-stairs .maplibregl-ctrl-group button { width:44px; }
+.world-stairs form { display:grid; gap:8px; max-width:480px; }
+.world-stairs form label { display:grid; gap:4px; }
+.world-stairs form :is(input,textarea,select) { width:100%; min-width:0; }
+.world-stairs :is(#world-results,#world-detail) { overflow-wrap:anywhere; }
+.world-stairs #world-results { max-height:15rem; overflow-y:auto; }
+.world-stairs:has(#world-submit-panel[open]) #world-slot::after {
+  content:""; position:absolute; top:50%; left:50%; width:16px; height:16px;
+  transform:translate(-50%,-50%); border:2px solid white; outline:2px solid #202944;
+  border-radius:50%; pointer-events:none;
+}

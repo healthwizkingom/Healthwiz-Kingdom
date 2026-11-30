@@ -51,9 +51,16 @@ window.HWObsMap = {
   catN,
   /** The map's sky from the live reading and the clock (./sky.js). */
   sky: { state: skyState, words: skyWords, previews: PREVIEWS },
+  async world(opts) {
+    await loadLib();
+    const { createWorld } = await import('./world.js');
+    return createWorld(opts);
+  },
   async create(opts) {
     await loadLib();
+    if (opts.cancelled?.()) throw new Error('Campus view closed');
     const d = await loadData();
+    if (opts.cancelled?.()) throw new Error('Campus view closed');
     if (!window.maplibregl) throw new Error('the map library did not load');
     return createMap(Object.assign({}, opts, { osm: d.osm, terrain: d.terrain }));
   },

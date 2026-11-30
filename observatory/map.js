@@ -220,7 +220,7 @@ export function createMap(opts) {
   const map = new ML.Map(Object.assign({
     container: opts.container, style: style(osm, terrain.overlays(), trees, parts, walks, terrain.url),
     maxPitch: 75, minZoom: 15.5, maxZoom: 20.5, maxBounds: [[x0, y0], [x1, y1]], // Kolej MARA Kulim only: the view stays inside the OpenStreetMap export's own area (data/campus-osm.geojson is cut to it)
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), // a 2x or 3x screen draws 1.5x: far less to fill each frame, still sharp
+    pixelRatio: opts.performanceMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5), // a 2x or 3x screen draws 1.5x: far less to fill each frame, still sharp
     attributionControl: false, dragRotate: true, pitchWithRotate: true, touchPitch: true, fadeDuration: opts.reduced() ? 0 : 300,
   }, cam ? { center: cam.c, zoom: cam.z, bearing: cam.b, pitch: cam.p } : { bounds: bb, fitBoundsOptions: { padding: opts.padding() }, pitch: 58, bearing: -12 }));
   map.addControl(new ML.AttributionControl({ compact: true }), 'bottom-right');
@@ -349,6 +349,7 @@ export function createMap(opts) {
      simple blocks (Realistic) or the generated roofs (Fantasy) stand in. ---------- */
   let models = null, modelsReady = false, modelsLook = null, failed = {}, loadSeq = 0;
   function loadModels() {
+    if (opts.performanceMode) { models = 'stand-ins'; return; }
     if (modelsLook === mode || failed[mode]) return;
     if (models && typeof models === 'object' && map.getLayer('models')) map.removeLayer('models'); // frees the other look (onRemove)
     models = 'loading'; modelsReady = false; modelsLook = mode;
@@ -524,7 +525,9 @@ export function createMap(opts) {
   map.on('load', () => {
     if (gone) return;
     ready = true;
-    addLabels(); addMarkers(); loadStops(); loadTrees();
+    addLabels(); addMarkers();
+    if (opts.performanceMode) stopsDone = treesDone = true;
+    else { loadStops(); loadTrees(); }
     lm = createLandmarks({ ML, map, list: landmarksOf(osm), onOpen: id => opts.onLandmark && opts.onLandmark(id), reduced: opts.reduced });
     if (opts.found) lm.found(opts.found());
     applyMode(mode); setTerrain(terrOn);
@@ -591,7 +594,11 @@ export function createMap(opts) {
     get skyLook() { return skyNow; },
     /** Highlight a marker by group key (null clears); returns the marker or null. */
     /** The search on the map: show only these markers (keys), or all of them (null). */
-    only(keys) { only = keys ? new Set(keys) : null; recluster(); },
+    only(keys) {
+      if ((!keys && !only) || (keys && only && keys.length === only.size && keys.every(key => only.has(key)))) return;
+      only = keys ? new Set(keys) : null;
+      recluster();
+    },
     select(key) {
       if (!ready) { sel = key || null; return null; }
       for (const m of markers.values()) { m.el.classList.remove('sel'); m.el.style.zIndex = ''; m.el.setAttribute('aria-pressed', 'false'); }

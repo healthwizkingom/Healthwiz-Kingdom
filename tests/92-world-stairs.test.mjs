@@ -1,0 +1,149 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { RETURNING } from './helpers.mjs';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const req = createRequire(import.meta.url);
+const { chromium } = (() => { try { return req('playwright'); } catch { return createRequire(path.join(execSync('npm root -g').toString().trim(), 'noop.js'))('playwright'); } })();
+const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript', json: 'application/json', geojson: 'application/geo+json', css: 'text/css', webp: 'image/webp', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json', mp3: 'audio/mpeg' };
+let server, base, browser;
+before(async () => {
+  server = http.createServer((q, res) => {
+    let p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(root, path.normalize(p));
+    if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(f).pipe(res);
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  base = 'http://127.0.0.1:' + server.address().port + '/';
+  browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+});
+after(async () => { if (browser) await browser.close(); await new Promise(r => server.close(r)); });
+
+const SEED = { ...RETURNING, s: { ...RETURNING.s, live: 0 } };
+const STUB_BUILDINGS = 'export function createModelLayer() { return { id: "models", type: "custom", renderingMode: "3d", onAdd() {}, render() {}, onRemove() {}, replace() {}, get ready() { return false; } }; }';
+const STUB = 'export function createViewer() { return { show() { return Promise.resolve(); }, hide() {}, destroy() {}, setMode() {}, setShape() {}, spin() {}, rotateBy() {}, zoomBy() {}, reset() {}, '
+  + 'get shape() { return "straight-landing"; }, get spinning() { return false; }, get isOpen() { return true; }, get debug() { return { source: "stub" }; } }; }';
+async function openHttp({ viewport, init, route, ctxOpt } = {}) {
+  // software WebGL: a small map keeps each frame quick
+  const ctx = await browser.newContext({ viewport: viewport || { width: 760, height: 640 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...ctxOpt });
+  const page = await ctx.newPage(), errors = [], reqs = [];
+  page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
+  page.on('request', r => reqs.push(r.url()));
+  await page.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('healthwiz', s); localStorage.setItem('hwtut', '1'); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(SEED));
+  if (init) await page.addInitScript(init);
+  // the 3D preview has its own tests (75–77); here a do-nothing stand-in keeps the CPU (software WebGL) for the map
+  await page.route('**/observatory/viewer3d.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB }));
+  // the Blender buildings have their own tests (79, 80); here a stand-in that never loads keeps the CPU for this file
+  await page.route('**/observatory/models3d.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB_BUILDINGS }));
+  if (route) await route(page);
+  await page.goto(base); await page.waitForSelector('.wl');
+  return { ctx, page, errors, reqs };
+}
+test('390px World view loads, saves, submits, handles failure and returns to KMKU', async () => {
+  const calls = [];
+  const id = 'c36f047b-6668-455d-803d-78ef91739701';
+  const { page, ctx, reqs, errors } = await openHttp({
+    viewport: { width:390, height:844 },
+    init: () => { navigator.geolocation.getCurrentPosition = (_, deny) => deny({ code:1 }); },
+    route: async page => {
+      await page.route('https://tile.openstreetmap.org/**', r => r.abort());
+      // Campus WebGL is covered separately. Exercise the campus fallback on return.
+      await page.route('**/data/campus-osm.geojson', route => route.abort());
+      await page.exposeFunction('stairRequest', (path, options) => {
+        calls.push({ path, ...options });
+        if (!path.endsWith('_visible')) return id;
+        if (options.body.w < 0) throw new Error('offline');
+        return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, lat:35, lng:139 }];
+      });
+    }
+  });
+  page.setDefaultTimeout(15000);
+  try {
+    await page.evaluate(() => {
+      HWCloud.api = window.stairRequest;
+      HWCloud.who = () => 'test-user';
+      go('campus');
+      acts.cmpworld();
+    });
+    await page.waitForSelector('#world-slot canvas');
+    await page.getByRole('button', { name:'Use my location' }).click();
+    await page.getByText('Device location is unavailable.', { exact:false }).waitFor();
+    const jump = async (lat, lng) => {
+      const form = page.locator('#world-jump');
+      if (!await form.isVisible()) await page.getByText('Go to coordinates', { exact:true }).click();
+      await form.locator('[name=lat]').fill(lat);
+      await form.locator('[name=lng]').fill(lng);
+      await form.locator('button').click();
+    };
+    await jump('35','139');
+    await page.getByRole('button', { name:'Public park steps' }).click();
+    assert.match(await page.locator('#world-detail').textContent(), /Step count unavailable.*<b>Public path<[/]b>/s);
+    await page.locator('#ss').fill('24');
+    await page.locator('#sc').fill('2');
+    await page.getByRole('button', { name:'Save climb' }).click();
+    const saved = await page.evaluate(() => HWStairs.all().at(-1));
+    assert.equal(saved.sid, 'shared:' + id);
+    assert.equal(saved.total, 48);
+    assert.equal(saved.diff, null);
+    await page.getByRole('button', { name:'Log a workout' }).click();
+    await page.locator('#wk-s').fill('12');
+    await page.locator('#wk-c').fill('3');
+    await page.locator('#wk-b').fill('72');
+    await page.locator('#wk-a').fill('120');
+    await page.locator('[data-a=stwsave]').click();
+    const workout = await page.evaluate(() => HWStairs.all().at(-1));
+    assert.deepEqual([workout.sid, workout.total, workout.hrA], ['shared:'+id, 36, 120]);
+    await page.locator('#world-report button').click();
+    await page.getByText('Report received for review.').waitFor();
+    await page.getByText('Submit a staircase', { exact:true }).click();
+    await page.getByRole('button', { name:'Use map centre' }).click();
+    await page.locator('#world-submit [name=name]').fill('Another public staircase');
+    await page.getByRole('button', { name:'Submit for review' }).click();
+    await page.getByText('Submitted for review.', { exact:false }).waitFor();
+    assert.equal(calls.find(c => c.path.endsWith('_submit')).body.count_steps, null);
+    assert.equal(calls.find(c => c.path.endsWith('_visible')).auth, false);
+    await jump('40','-73');
+    await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(!reqs.some(url => /campus-osm|[.]glb$/.test(url)));
+    await page.getByRole('button', { name:'Return to KMKU' }).click();
+    await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
+    assert.equal(await page.evaluate(() => HWCampusData.record('ST14').id), 'ST14');
+    assert.equal(await page.evaluate(() => HWStairs.all().at(-1).sid), 'shared:' + id);
+    const savedEntries = await page.evaluate(() => JSON.parse(localStorage.getItem('healthwiz')).e);
+    assert.equal(savedEntries.filter(entry => entry.m?.sid === 'shared:' + id).length, 2);
+    assert.deepEqual(errors.filter(e => e.startsWith('pageerror:')), []);
+  } finally { await ctx.close(); }
+});
+
+test('viewport bounds follow the antimeridian and skip broad views', async () => {
+  const { viewport } = await import('../observatory/world.js');
+  const bounds = (w,s,e,n) => ({ getWest:()=>w, getSouth:()=>s, getEast:()=>e, getNorth:()=>n });
+  assert.deepEqual(viewport(bounds(179,2,181,3)), { w:179, s:2, e:-179, n:3 });
+  assert.equal(viewport(bounds(-90,-20,90,30)), null);
+});
+
+test('explicit Performance quality keeps campus markers and generated scenery', async () => {
+  const { page, ctx, reqs } = await openHttp({ viewport: { width:380, height:800 } });
+  try {
+    await page.evaluate(() => {
+      HWMotion.set('perf','performance');
+      go('campus');
+    });
+    await page.waitForFunction(() => HWCampus.state.map === 'ready', null, { timeout:60000 });
+    assert.equal(await page.evaluate(() => HWCampus.map.models), 'stand-ins');
+    assert.equal(await page.evaluate(() => HWCampus.map.decoSettled), true);
+    assert.ok(await page.locator('.stm').count() > 30);
+    assert.ok(!reqs.some(url => /(?:campus|heart-stop).*\.glb$/.test(url)));
+  } finally { await ctx.close(); }
+});

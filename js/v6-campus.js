@@ -12,30 +12,7 @@
      page's slot. Leaving the page frees it (map.remove(): WebGL, timers, markers).
    * Kept for this tab in sessionStorage 'hw_obs_view': the selected staircase, camera, mode, terrain and building
      switches, open tab, filter and search.
-   * FULL SCREEN: the map fills the window (a fixed layer, which also works on phones); the selection bar keeps a DETAILS
-     button that leaves full screen. Escape or the same button closes it; kept for the tab.
-   * The 3D preview (Phase 3): selecting a staircase opens or updates its preview at the top of the details; closing it
-     keeps the selection. observatory/viewer3d.js (Three.js r169, vendor/three) shows the prototype's Blender models
-     (assets/models/stairs; measured F21 step size for ST14, ST19, ST20) or, for a staircase with complete survey
-     flights, a model built from those flights. Never sized from an estimated angle. Labels: "Illustrative model — actual
-     dimensions not surveyed." or "Built from survey measurements · finishes illustrative". Needs http(s) and WebGL.
-   * Fantasy look (Phase 4): Blender buildings with moonlit shadows, generated pixel textures, glowing paths, lanterns,
-     particles and selection sparks (observatory/), gold-cornered panels here. All decoration: none moves a marker or
-     changes a number, nothing animates when motion is reduced, Realistic shows plain blocks.
-   * Location only on tap. With the map (Phase 5): the locate button (or SHOW WHERE I AM) shows the avatar matching the
-     profile (st.p.sex: school boy or girl). Without a sex in the profile it asks: Tom, the boy or the girl; that choice
-     is a device preference (localStorage 'hw_obs_avatar', no health data). The avatar stands at the GPS position and
-     walks as it moves (observatory/locate.js, watchPosition) with the accuracy circle; away from campus the page says how
-     far; DEMO WALK moves it along a campus road and says the position is simulated. Without the map, SHOW WHERE I AM
-     asks once and names the nearest staircase. The position is used on this screen only: never saved, never sent.
-   * Activity (Phase 5): only what saved stair sessions support (HWCampusData.activity, by m.sid): sessions and steps in
-     the last 7 days and the 7 before, the staircases climbed most, a ring on the markers climbed. No new XP or badges.
-   * HWCampus.focus(id): select a staircase from elsewhere (Stair Sense, a GPS check-in, the old routes): the map flies
-     to it, or with no coordinates its details open without moving the map.
-   * Logging lives here: Details start with LOG A CLIMB HERE, the Stairs forms of js/v6-stairs.js (HWStairs.logPanel):
-     GPS check-in, a climb by hand, and the workout with heart rate. With nothing picked, Details offer the GPS check-in,
-     which picks the nearest staircase. The Stairs section below keeps the history (js/v6-campus-stairs.js).
-   * Layout: the map spans the page's width (side navigation beside it); Staircases and Details are below it. */
+   * See README.md for campus controls, previews, avatar and workout behavior. */
 const HWCampus=(()=>{
 const ico=(n,s)=>HWPixel.icon(n,s||1),D0=document,$id=i=>D0.getElementById(i);
 // two of the prototype's pixel sprites (js/pixel.js) for the terrain and buildings switches: one character = one pixel
@@ -89,12 +66,12 @@ function loadModule(){if(window.HWObsMap)return Promise.resolve(window.HWObsMap)
     addEventListener('hwobs:ready',done);s.onerror=()=>{removeEventListener('hwobs:ready',done);s.remove();M.mod=null;no(new Error('the map module could not be loaded'))};D0.head.appendChild(s)});
   return M.mod}
 const pad=()=>({top:64,bottom:40,left:24,right:72});
-const fsClass=()=>D0.documentElement.classList.toggle('cmp-fs',!!(V.full&&S.v==='campus'&&!why()&&M.st!=='error'));
+const fsClass=()=>D0.documentElement.classList.toggle('cmp-fs',!!(!worldView&&V.full&&S.v==='campus'&&!why()&&M.st!=='error'));
 function mount(){fsClass();const slot=$id('cmpmapslot');if(!slot||why())return;
   if(!M.host){M.host=D0.createElement('div');M.host.className='cmpmap';M.host.setAttribute('aria-label','Campus map with illustrative terrain. Drag to move, pinch or scroll to zoom, two fingers to rotate and tilt. Tab to a staircase marker and press Enter.')}
   if(M.host.parentNode!==slot)slot.appendChild(M.host);
   if(M.st==='off'){M.st='loading';M.msg='';const g=++M.gen;paintMsg();loadShow(g);
-    loadModule().then(X=>X.create({container:M.host,groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
+    loadModule().then(X=>X.create({container:M.host,cancelled:()=>g!==M.gen,performanceMode:st.s.perf==='performance',groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
       onSelect:t=>{if(t&&t.group)pickGroup(t.group);else if(t&&t.id)pick(t.id,'map')},onCamera:c=>{if(!ME.used)V.cam=c;persist()},
       visited:id=>HWCampusData.activity(id).sessions>0,
       onLandmark:id=>{if(typeof HWCampusMagic!=='undefined')HWCampusMagic.open(id)},found:()=>typeof HWCampusMagic!=='undefined'?HWCampusMagic.foundIds():[],layers:typeof HWCampusMagic!=='undefined'?HWCampusMagic.layers():undefined,onUserMove:()=>{if(meOn()&&ME.follow){ME.follow=false;if(S.v==='campus')keep()}},
@@ -113,7 +90,7 @@ function autoMe(){if(ME.auto||meOn())return;ME.auto=true;if(!navigator.geolocati
    then a moment with no redraw, which means the terrain and ground tiles are in. Never longer than 25 s. */
 function loadShow(g){if(M.load)M.load.finish();M.load=typeof HWLoader!=='undefined'&&HWLoader.show?HWLoader.show(M.host,'Loading the campus map'):null;if(!M.load)return;
   const t0=Date.now(),L=M.load,tick=setInterval(()=>{const c=M.ctl;if(g!==M.gen||L.done){clearInterval(tick);return}
-    const parts=[!!M.mod,!!c,!!(c&&c.ready),!!(c&&c.ready&&(c.modelsReady||c.models==='failed'||!c.buildingsOn)),!!(c&&c.ready&&c.decoSettled)];
+    const parts=[!!M.mod,!!c,!!(c&&c.ready),!!(c&&c.ready&&(c.modelsReady||c.models==='failed'||c.models==='stand-ins'||!c.buildingsOn)),!!(c&&c.ready&&c.decoSettled)];
     const all=parts.every(Boolean)&&c.quietMs>600;L.set(parts.filter(Boolean).length/parts.length*.92+(all?.08:0));
     if(all||M.st==='error'||Date.now()-t0>25000){clearInterval(tick);L.end()}},150)}
 function fail(m){M.st='error';if(M.load){M.load.finish();M.load=null}M.skyk=null;M.msg=m;HWCampusHud.aware(false);if(M.ctl){M.ctl.destroy();M.ctl=null}if(M.host){M.host.remove();M.host=null}if(S.v==='campus')keep()}
@@ -384,8 +361,13 @@ function weather(){const L=typeof HWLive!=='undefined'?HWLive:null;if(!L)return'
   const bd=a?L.band(a.pm2_5):null;
   return '<div class="cmpwx"><b>'+ico('cloud')+' Weather and haze, live</b><p>'+(w?Math.round(w.temperature_2m)+' °C · '+esc(L.WMO[w.weather_code]||'Weather'):'')+(w&&a?' · ':'')
     +(bd?'Haze '+esc(bd.k.toLowerCase())+' (PM2.5 '+Math.round(a.pm2_5)+' µg/m³)':'')+'</p>'+note+'</div>'}
-function page(){Promise.resolve().then(()=>{mount();mount3d()});
+let worldView=false;
+function page(){
+  if(worldView){Promise.resolve().then(()=>HWWorldStairs.mount(loadModule,keep));return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
+  Promise.resolve().then(()=>{mount();mount3d()});
   return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'"><p>The campus staircases on one map. Tap a marker, or search on the map, to pick a staircase: its Details are where you log a climb or a workout, see how its data was gathered, and your own climbs there.</p>'
+    +(!why()?'<div class="row"><button type="button" class="g" data-a="cmpworld">Explore world stairs</button></div>':'')
+    +(st.s.perf==='performance'?'<p class="mut">Performance mode uses simpler buildings, trees and hearts. Change Visual Quality in Settings to restore the full scenery.</p>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
     // or the list of staircases; nothing in between (owner's request, 2026-10-21)
@@ -408,6 +390,8 @@ function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid
 // a GPS check-in (js/v6-gps.js) found the staircase the player is at: it becomes the selection, its Details open
 HWEvents.on('activity:checkin',e=>{if(!e||!rec(e.sid))return;V.sid=e.sid;V.grp=null;V.tab='det';V.fly=placed(rec(e.sid));persist();if(S.v==='campus')setTimeout(()=>{if(S.v==='campus')keep()},0)});
 function pickGroup(key){if(!points().some(g=>g.key===key))return;V.grp=key;V.sid=null;V.tab='det';V.fly=false;keep();toDet()}
+acts.cmpworld=()=>{if(why())return;HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
+acts.cmpkmku=()=>{HWWorldStairs.destroy();worldView=false;keep()};
 acts.cmpgo=()=>go('campus');
 acts.cmppick=d=>pick(d.id,d.from==='find'?'find':'list');
 acts.cmptab=d=>{V.tab=d.t==='det'?'det':'list';keep();if(V.tab==='list'&&onMap()){const e=$id('cmppane');if(e)e.scrollIntoView({block:'start'})}};
@@ -459,7 +443,7 @@ acts.cmpgps=()=>locate();
 function show(id){if(V.sid===id&&rec(id)){V.grp=null;V.tab='det'}else if(!focus(id))return false; // already selected: the camera stays where it is
   persist();render();const e=$id('cmpcard');if(e)e.scrollIntoView({block:'start'});return true}
 /** Select a staircase from elsewhere (before go('campus')): the map flies to it; with no coordinates, it is not moved. */
-function focus(id){const s=rec(id);if(!s)return false;V.sid=id;V.grp=null;V.tab='det';V.vw=true;V.fly=placed(s);if(typeof HWStairs!=='undefined')HWStairs.choose(id);persist();if(M.ctl&&S.v==='campus')sync();return true}
+function focus(id){const s=rec(id);if(!s)return false;if(worldView){HWWorldStairs.destroy();worldView=false}V.sid=id;V.grp=null;V.tab='det';V.vw=true;V.fly=placed(s);if(typeof HWStairs!=='undefined')HWStairs.choose(id);persist();if(M.ctl&&S.v==='campus')sync();return true}
 /** Open the Details tab (the Stairs card and its routes): the logging forms of the selection, or the GPS check-in. */
 function openLog(){V.grp=null;V.tab='det';V.full=false;if(V.sid&&typeof HWStairs!=='undefined')HWStairs.choose(V.sid);persist()}
 
@@ -470,8 +454,8 @@ BN.campus=['🗺','Campus Health Observatory','The campus staircases, your climb
 DIS.campus='Raised ground and building heights on the map are illustrative. Your position is shown on this screen only and is never saved or sent. '+DIS.stair; // the Stairs section: its pacing and heart-rate notice
 const door=()=>'<div class="card cmpdoor" id="cmp-door"><h3>'+ico('map')+' CAMPUS HEALTH OBSERVATORY</h3><p>See the campus staircases on a map, how each one was measured, and check the air before you go.</p><button type="button" class="imgbtn ib-obs" data-a="cmpgo">OPEN THE OBSERVATORY</button></div>';
 {const p=pages.health;pages.health=function(){return p.apply(this,arguments)+door()}}
-HWEvents.on('page:viewed',e=>{if(e.view!=='campus'){meStop(true);ME.choose=false;ME.auto=false;unmount();ME.used=false;unmount3d();V.me=null;V.err='';V.gps='';fsClass()}});
-HWEvents.on('data:reset',()=>{meStop(true);unmount();unmount3d();V.sid=V.grp=null;V.cam=null;V.me=null;try{sessionStorage.removeItem(VK)}catch(e){}});
+HWEvents.on('page:viewed',e=>{if(e.view!=='campus'){if(worldView){HWWorldStairs.destroy();worldView=false}meStop(true);ME.choose=false;ME.auto=false;unmount();ME.used=false;unmount3d();V.me=null;V.err='';V.gps='';fsClass()}});
+HWEvents.on('data:reset',()=>{if(worldView){HWWorldStairs.destroy();worldView=false}meStop(true);unmount();unmount3d();V.sid=V.grp=null;V.cam=null;V.me=null;try{sessionStorage.removeItem(VK)}catch(e){}});
 HWEvents.on('live:updated',()=>{if(S.v==='campus')keep()});
 addEventListener('pagehide',()=>{if(M.ctl)persist()});
 

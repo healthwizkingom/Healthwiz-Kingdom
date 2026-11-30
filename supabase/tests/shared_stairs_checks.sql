@@ -1,0 +1,54 @@
+-- Run after the Supabase shim and migrations in a disposable database.
+begin;
+insert into auth.users(id) values ('af8e5a4c-fcca-4904-aa79-873c37a4f22c');
+set local role authenticated;
+set local request.jwt.claim.sub = 'af8e5a4c-fcca-4904-aa79-873c37a4f22c';
+select public.hw_stairs_submit('Public harbour stairs', '', null, 179.999, 2) as new_id \gset
+do $$
+begin
+  if has_table_privilege('public.hw_shared_stairs','select') then
+    raise exception 'Submitter records are directly visible';
+  end if;
+  if (select count(*) from public.hw_stairs_mine() where status = 'pending') <> 1 then
+    raise exception 'Missing pending status';
+  end if;
+  if exists (select 1 from public.hw_stairs_visible(179,1,-179,3)) then
+    raise exception 'Pending submission is public';
+  end if;
+  begin
+    perform public.hw_stairs_submit('Duplicate staircase', '', 20, 179.99901, 2);
+    raise exception 'Duplicate was accepted';
+  exception when raise_exception then
+    if sqlerrm <> 'A staircase within 12 metres is already submitted.' then raise; end if;
+  end;
+end;
+$$;
+reset role;
+update public.hw_shared_stairs set status = 'approved' where id = :'new_id';
+set local role anon;
+do $$
+begin
+  if (select count(*) from public.hw_stairs_visible(179,1,-179,3) where steps is null) <> 1 then
+    raise exception 'Approved stop with unknown step count missing across the antimeridian';
+  end if;
+  if exists (select 1 from public.hw_stairs_visible(100,1,-100,3)) then
+    raise exception 'Broad viewport was accepted';
+  end if;
+  if has_function_privilege('public.hw_stairs_report(uuid,text)','execute') then
+    raise exception 'Anonymous report is permitted';
+  end if;
+end;
+$$;
+reset role;
+set local role authenticated;
+select public.hw_stairs_report(:'new_id','incorrect');
+select public.hw_stairs_report(:'new_id','inaccessible');
+reset role;
+do $$
+begin
+  if (select count(*) from public.hw_shared_stair_reports) <> 1 then
+    raise exception 'Duplicate report was persisted';
+  end if;
+end;
+$$;
+rollback;
