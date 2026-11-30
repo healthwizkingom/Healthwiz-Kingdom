@@ -32,10 +32,10 @@ function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){c
   const done=()=>{if(cur!==id||world!==adapter)return;cur=null;world=null;el.remove();if(then)then();else adapter?.focus()};
   if(HWUI.reduced())return done();
   el.classList.remove('enter');el.classList.add('out');setTimeout(done,460)}
-function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory]||['–',2];
+function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory||s.intensity]||(world?['Unrated',4]:['–',2]);
   return '<div class="cmpstop c'+c[1]+(enter?' enter':'')+'" id="cmpstop" role="dialog" aria-modal="false" aria-labelledby="cmpstop-t" style="--dx:'+dx+'px;--dy:'+dy+'px;--ds:'+ds+'px">'
     +'<div class="cmpstopbg" aria-hidden="true"></div>'
-    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world?'Community staircase · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
+    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
     +'<div class="cmpdisc"><div class="cmpdiscr" aria-hidden="true"></div>'+(s.photo?'<div class="cmpphoto has"><img class="cmpimg" src="'+esc(s.photo)+'" alt="Photo of '+esc(s.name)+'" decoding="async"></div>':NOPHOTO)+'</div>'
     +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button></div>'
     +'<button type="button" class="cmpstopx" data-a="cmpstopx" aria-label="Close and go back to the map">×</button></div>'}
@@ -50,7 +50,7 @@ HWEvents.on('data:reset',()=>{cur=null;world=null});
 
 HWUI.css('campusstop',`
 .cmpstop{position:absolute;inset:0;z-index:9;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;justify-items:center;align-items:center;padding:14px 12px 16px;--mc:var(--m2,#f2c14e)}
-.cmpstop.c1{--mc:var(--m1,#4fbf6a)}.cmpstop.c2{--mc:var(--m2,#f2c14e)}.cmpstop.c3{--mc:var(--m3,#e8573f)}
+.cmpstop.c4{--mc:#c69df5}.cmpstop.c1{--mc:var(--m1,#4fbf6a)}.cmpstop.c2{--mc:var(--m2,#f2c14e)}.cmpstop.c3{--mc:var(--m3,#e8573f)}
 .cmpstopbg{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--mc) 55%,transparent),color-mix(in srgb,var(--mc) 85%,#0b1430) 70%);opacity:.92}
 .cmpstoph{position:relative;max-width:100%;padding:0 52px;text-align:center;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}.cmpstoph b{display:block;font-size:17px;line-height:1.25}.cmpstoph small{font-size:12px;opacity:.9}
 .cmpdisc{position:relative;width:var(--ds,260px);height:var(--ds,260px);box-sizing:border-box;border-radius:50%;padding:12px;background:conic-gradient(from 0deg,#fff,color-mix(in srgb,var(--mc) 60%,#fff),#fff,color-mix(in srgb,var(--mc) 60%,#fff),#fff);box-shadow:0 0 0 6px color-mix(in srgb,var(--mc) 80%,#fff),0 0 0 14px rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.35)}

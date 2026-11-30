@@ -1,4 +1,7 @@
 const empty = () => ({ type: 'FeatureCollection', features: [] });
+const colours = { 1:'#7ee07c', 2:'#f6c94f', 3:'#ff7b6e', 4:'#c69df5' };
+const category = row => ({ MILD:1, MODERATE:2, VIGOROUS:3 }[row.appCategory || row.intensity] || 4);
+
 export const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180;
 export function viewport(bounds) {
   const w = bounds.getWest(), e = bounds.getEast(), s = bounds.getSouth(), n = bounds.getNorth();
@@ -11,7 +14,8 @@ export function createWorld({ container, browse, select, basemap }) {
   const map = new ML.Map({
     container, center: [100.5385, 5.3505], zoom: 4,
     maxZoom: 19, maxPitch: 65, pitch: 55, bearing: -15, dragRotate: true, pitchWithRotate: true, touchPitch: true,
-    pixelRatio: 1, fadeDuration: 0, attributionControl: false,
+    pixelRatio: document.documentElement.classList.contains('hw-q-performance') ? 1 : Math.min(devicePixelRatio || 1, 2),
+    antialias: !document.documentElement.classList.contains('hw-q-performance'), fadeDuration: 0, attributionControl: false,
     style: {
       version: 8,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -23,7 +27,7 @@ export function createWorld({ container, browse, select, basemap }) {
         { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
           paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } },
         { id: 'stop', type: 'symbol', source: 'stairs', filter: ['!', ['has','point_count']],
-          layout: { 'icon-image': ['case', ['get','visited'], 'visited-heart', 'heart'], 'icon-allow-overlap': true } }
+          layout: { 'icon-image': ['get','icon'], 'icon-allow-overlap': true } }
       ]
     }
   });
@@ -75,14 +79,40 @@ export function createWorld({ container, browse, select, basemap }) {
       avatar.show(true);
     } catch (_) { /* The position marker remains usable. */ }
   }
+  const heartButtons = new Map();
   const visibleStops = () => {
-    if (!stopLayer || !ready || gone || !map.getLayer('stop')) return;
+    if (!ready || gone || !map.getLayer('stop')) return;
     const ids = new Set(map.queryRenderedFeatures({ layers: ['stop'] }).map(f => f.properties.id));
+    // The symbol can be culled while terrain tiles load. A single stop has no cluster to preserve.
+    if (!ids.size && rows.length === 1) {
+      const point = map.project([rows[0].lng,rows[0].lat]);
+      if (point.x >= 0 && point.y >= 0 && point.x <= container.clientWidth && point.y <= container.clientHeight) ids.add(rows[0].id);
+    }
     const visible = rows.filter(row => ids.has(row.id));
-    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat, row.visited]));
+    for (const [id, marker] of heartButtons) {
+      if (!ids.has(id)) { marker.remove(); heartButtons.delete(id); }
+    }
+    for (const row of visible) {
+      if (heartButtons.has(row.id)) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'world-heart-button';
+      btn.setAttribute('aria-label', 'Open stop: ' + row.name);
+      btn.title = row.name;
+      btn.onclick = e => {
+        e.stopPropagation();
+        const current = rows.find(item => item.id === row.id);
+        if (current) { stopLayer?.select(row.id); select(current); }
+      };
+      heartButtons.set(row.id, new ML.Marker({ element:btn, offset:[0,-24], opacityWhenCovered:'1' })
+        .setLngLat([row.lng,row.lat]).addTo(map));
+      btn.setAttribute('aria-label', 'Open stop: ' + row.name);
+    }
+    if (!stopLayer?.ready) return;
+    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat, category(row)]));
     if (key === modelKeys) return;
     modelKeys = key;
-    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: row.visited ? 1 : 2, dx: 0 })));
+    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: category(row), dx: 0 })));
   };
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
   let in3D = true, terrainFailed = false;
@@ -97,19 +127,32 @@ export function createWorld({ container, browse, select, basemap }) {
   let lastVisibilityCheck = 0;
   map.on('render', () => {
     const now = performance.now();
-    if (stopLayer && now - lastVisibilityCheck >= 250) {
+    if (now - lastVisibilityCheck >= 100) {
       lastVisibilityCheck = now;
       visibleStops();
     }
   });
-  map.on('error', e => { if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; } if (!gone) basemap(e.sourceId === 'buildings' ? '3D buildings are unavailable. The map and staircase list remain available.' : 'Map tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
+  map.on('idle', visibleStops);
+  map.on('error', e => {
+    if (gone) return;
+    if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; }
+    if (e.sourceId === 'buildings') {
+      if (map.getLayer('world-vector-ground') && map.getLayoutProperty('world-vector-ground','visibility') === 'visible') {
+        map.setLayoutProperty('world-vector-ground','visibility','none');
+        map.setLayoutProperty('base','visibility','visible');
+      }
+      basemap('Detailed map tiles are unavailable. The base map and staircase list remain available.');
+      return;
+    }
+    basemap('Map tiles may be unavailable. You can still browse shared stops and use coordinates.');
+  });
   map.on('sourcedata', e => {
     if (!gone && e.sourceId === 'base' && e.tile?.state === 'loaded') basemap('');
   });
   map.on('load', () => {
     if (gone) return;
     const heart = ['.##.##.','#######','#######','.#####.','..###..','...#...'];
-    for (const [id, color] of [['heart','#e95a85'], ['visited-heart','#f3ca64']]) {
+    for (const [id, color] of Object.entries(colours).map(([c,color]) => ['heart-'+c,color])) {
       const c = document.createElement('canvas');
       c.width = c.height = 24;
       const ctx = c.getContext('2d');
@@ -131,6 +174,32 @@ export function createWorld({ container, browse, select, basemap }) {
       type: 'vector', url: 'https://tiles.openfreemap.org/planet',
       attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
     });
+    const ground = 'world-vector-ground';
+    map.addLayer({ id:ground, type:'background', layout:{ visibility:'none' },
+      paint:{ 'background-color':'#ede9df' } }, 'cluster');
+    map.on('sourcedata', e => {
+      if (!gone && e.sourceId === 'buildings' && e.tile?.state === 'loaded' &&
+          map.getLayoutProperty(ground,'visibility') === 'none') {
+        map.setLayoutProperty(ground,'visibility','visible');
+        map.setLayoutProperty('base','visibility','none');
+      }
+    });
+    for (const [id, sourceLayer, color] of [
+      ['land-use','landuse','#ddd8ce'], ['land-cover','landcover','#c3d8b0'],
+      ['parks','park','#b4d3a8'], ['water','water','#8abedc']
+    ]) {
+      map.addLayer({ id, type:'fill', source:'buildings', 'source-layer':sourceLayer,
+        paint:{ 'fill-color':color } }, 'cluster');
+    }
+    const width = ['interpolate',['linear'],['zoom'],5,0.4,12,1.8,18,13];
+    for (const [id, color, scale] of [['road-edge','#c2b6a7',1.4],['road-surface','#fffaf0',1]]) {
+      map.addLayer({ id, type:'line', source:'buildings', 'source-layer':'transportation',
+        minzoom:7, filter:['==',['geometry-type'],'LineString'],
+        layout:{ 'line-join':'round', 'line-cap':'round' },
+        paint:{ 'line-color':color, 'line-width':['*',width,scale] } }, 'cluster');
+    }
+    map.addLayer({ id:'world-building-footprints', type:'fill', source:'buildings',
+      'source-layer':'building', minzoom:13, paint:{ 'fill-color':'#c7bcc7' } }, 'cluster');
     map.addLayer({
       id: 'world-buildings', type: 'fill-extrusion', source: 'buildings', 'source-layer': 'building', minzoom: 14,
       filter: ['!', ['has', 'hide_3d']],
@@ -168,7 +237,7 @@ export function createWorld({ container, browse, select, basemap }) {
       if (gone) return;
       stopLayer = createStopLayer({
         ML, url: new URL('../assets/models/heart-stop.glb', import.meta.url).href,
-        colours: { 1: '#f3ca64', 2: '#d484cf', 3: '#ef8e86' },
+        colours,
         heightAt: altitude, terrainOn: () => !!map.getTerrain(), shown: () => true,
         motion: () => !reduced(),
         ambient: () => true, night: () => true,
@@ -219,7 +288,7 @@ export function createWorld({ container, browse, select, basemap }) {
       if (!ready) return;
       const data = { ...empty(), features: rows.map(row => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [row.lng,row.lat] },
-        properties: { id: row.id, visited: row.visited === true }
+        properties: { id: row.id, icon: 'heart-'+category(row) }
       })) };
       const key = JSON.stringify(data);
       if (key !== lastData) {
@@ -233,6 +302,8 @@ export function createWorld({ container, browse, select, basemap }) {
       if (gone) return;
       gone = true;
       hideAvatar();
+      for (const marker of heartButtons.values()) marker.remove();
+      heartButtons.clear();
       container.remove();
       // MapLibre 4.7 calls WEBGL_lose_context during removal. Forcing context
       // loss can block Chromium's software renderer while other canvases are

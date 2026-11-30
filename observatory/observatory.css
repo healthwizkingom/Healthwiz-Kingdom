@@ -151,3 +151,14 @@ html.hw-q-performance .stm .hrt{animation:none} /* Performance mode: the hearts 
   transform:translate(-50%,-50%); border:2px solid white; outline:2px solid #202944;
   border-radius:50%; pointer-events:none;
 }
+
+.world-stairs .world-full { right:auto; left:max(10px,env(safe-area-inset-left)); }
+.world-stairs .world-heart-button { width:54px; height:66px; padding:0; border:0; background:transparent; box-shadow:none; cursor:pointer; }
+.world-stairs .world-heart-button:focus-visible { outline:2px solid #f6c94f; }
+
+.world-map-menu summary { list-style:none; cursor:pointer; }
+.world-map-menu summary::-webkit-details-marker { display:none; }
+.world-menu-panel { position:absolute; z-index:8; inset:auto 12px 88px; margin:auto; max-width:430px;
+  max-height:calc(100% - 105px); overflow:auto; padding:14px; border:1px solid #f6c94f; border-radius:16px;
+  background:#1b2242; color:#fff; box-shadow:0 6px 24px #0008; }
+.world-menu-panel p { margin-bottom:0; }

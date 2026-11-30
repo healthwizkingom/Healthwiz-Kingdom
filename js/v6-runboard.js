@@ -25,7 +25,7 @@
 const HWRunBoard=(()=>{
 // ← deployers: the Supabase project URL + PUBLISHABLE (anon) key (Dashboard → Project Settings → API).
 //   Never a secret / service_role key. Empty values = the leaderboard shows "not set up" and makes no request.
-const CFG={url:'https://wghkbrtwrdrejmoswhza.supabase.co',key:'sb_publishable_nE2qzRG3W-fhd4EPFuELQQ_krPNAScU'};
+const CFG={url:'https://eqapddliqaryydbifxob.supabase.co',key:'sb_publishable_WwYVjOFdM3ZpSuU-wkYEpA_SMSpusUT'};
 const K='healthwiz_runboard',FRESH=5*60e3,GAP=61e3,TIMEOUT=10e3,MINKM=.2,PMIN=150,PMAX=900;
 const D=document,isO=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const online=()=>navigator.onLine!==false;

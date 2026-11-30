@@ -65,7 +65,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
         calls.push({ path, ...options });
         if (!path.endsWith('_visible')) return id;
         if (options.body.w < 0) throw new Error('offline');
-        return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, lat:35, lng:139 }];
+        return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, intensity:'VIGOROUS', lat:35, lng:139 }];
       });
     }
   });
@@ -79,6 +79,12 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     });
     await page.waitForSelector('#world-slot canvas');
     await page.waitForFunction(() => document.querySelector('#world-slot .maplibregl-canvas'));
+    await page.locator('#world-map-menu summary').click();
+    await page.getByText('Map controls', { exact:true }).waitFor();
+    await page.getByRole('button', { name:'Enter fullscreen' }).click();
+    await page.locator('#world-stage.cmpfull').waitFor();
+    await page.getByRole('button', { name:'Leave full screen' }).click();
+    await page.locator('#world-stage.cmpfull').waitFor({ state:'detached' });
     await page.getByRole('button', { name:'2D view' }).click();
     await page.getByRole('button', { name:'3D view' }).click();
     await page.getByRole('button', { name:'Use my location' }).click();
@@ -93,13 +99,13 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await jump('35','139');
     await page.waitForSelector('#world-slot .world-stops3d', { timeout: 30000 });
     assert.ok(reqs.some(url => /heart-stop[.]glb$/.test(url)));
-    await page.getByRole('button', { name:'Public park steps' }).waitFor();
+    await page.getByRole('button', { name:'Public park steps', exact:true }).waitFor();
     // The test stop is at the camera center after the coordinate jump.
-    await page.locator('#world-slot canvas.maplibregl-canvas').click();
+    await page.getByRole('button', { name:'Open stop: Public park steps' }).click();
     await page.getByRole('dialog', { name:'Public park steps' }).waitFor();
     await page.getByRole('button', { name:'Close and go back to the map' }).press('Escape');
     await page.locator('#cmpstop').waitFor({ state:'hidden' });
-    await page.getByRole('button', { name:'Public park steps' }).click();
+    await page.getByRole('button', { name:'Public park steps', exact:true }).click();
     await page.getByRole('button', { name:'Log a climb here' }).click();
     assert.match(await page.locator('#world-detail').textContent(), /Step count unavailable.*<b>Public path<[/]b>/s);
     await page.locator('#ss').fill('24');
@@ -122,9 +128,11 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.getByText('Submit a staircase', { exact:true }).click();
     await page.getByRole('button', { name:'Use map centre' }).click();
     await page.locator('#world-submit [name=name]').fill('Another public staircase');
+    await page.locator('#world-submit [name=intensity]').selectOption('MILD');
     await page.getByRole('button', { name:'Submit for review' }).click();
     await page.getByText('Submitted for review.', { exact:false }).waitFor();
     assert.equal(calls.find(c => c.path.endsWith('_submit')).body.count_steps, null);
+    assert.equal(calls.find(c => c.path.endsWith('_submit')).body.intensity, 'MILD');
     assert.equal(calls.find(c => c.path.endsWith('_visible')).auth, false);
     await jump('40','-73');
     await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();

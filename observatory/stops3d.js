@@ -101,11 +101,11 @@ export function createStopLayer(opts) {
   }
   function build() {
     if (built) { for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { scene.remove(m); m.geometry !== QUAD && m.geometry.dispose(); }); scene.remove(built.white); built.white.geometry.dispose(); }
-    const n = { 1: 0, 2: 0, 3: 0 };
+    const n = Object.fromEntries(Object.keys(opts.colours).map(c => [c,0]));
     list.forEach((s, gi) => { s.cat = n[s.cat] != null ? s.cat : 2; s.i = n[s.cat]++; s.gi = gi; s.g = new THREE.Object3D(); s.phase = (s.lng * 9173 + s.lat * 7919) % (2 * Math.PI); });
     const inst = (geo, mat, count, order) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, count)); m.count = count; m.frustumCulled = false; m.renderOrder = order || 0; scene.add(m); return m; };
     built = { body: {}, tint: {}, halo: {}, pool: {}, white: inst(withInstances(geos.white, list.length), whiteM, list.length) };
-    for (const c of [1, 2, 3]) {
+    for (const c of Object.keys(opts.colours)) {
       built.body[c] = inst(withInstances(geos.body, n[c]), mats[c], n[c]);
       built.tint[c] = inst(withInstances(geos.tint, n[c]), mats[c], n[c]);
       built.halo[c] = inst(QUAD, glowM[c], n[c], 2);
@@ -188,7 +188,7 @@ export function createStopLayer(opts) {
         glowTex = glowTexture();
         const std = col => patch(new THREE.MeshStandardMaterial({ color: col, vertexColors: true, roughness: .45, metalness: 0 }));
         whiteM = std(0xffffff);
-        for (const c of [1, 2, 3]) { mats[c] = std(opts.colours[c]); glowM[c] = glowMat(c, .7); poolM[c] = glowMat(c, .55); }
+        for (const c of Object.keys(opts.colours)) { mats[c] = std(opts.colours[c]); glowM[c] = glowMat(c, .7); poolM[c] = glowMat(c, .55); }
         tint(opts.night()); loaded = true; if (list.length) build(); loop();
         m.triggerRepaint();
         opts.onReady && opts.onReady();

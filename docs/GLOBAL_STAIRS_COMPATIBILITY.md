@@ -104,3 +104,15 @@ Performance → Visual Quality**. This uses the existing drawn heart stops, gene
 buildings and flat tree art in place of the campus GLBs. It leaves campus controls,
 selection, coordinates and logging available. Auto, Balanced and High retain the
 full scene and its existing reduced-motion behavior.
+
+
+## Sign-in on the replacement Supabase project
+
+In Authentication → URL Configuration for project `eqapddliqaryydbifxob`, set
+the Site URL and an allowed Redirect URL to
+`https://healthwizkingom.github.io/Healthwiz-Kingdom/`. The project currently
+redirects test email verification requests to `http://localhost:3000`.
+Request a fresh email link after saving the settings. Public email delivery
+needs a configured SMTP provider. Google sign-in needs its own OAuth setup.
+The four Edge Functions are deployed to this project and need its own
+`GEMINI_API_KEY` secret before the AI features can be verified.

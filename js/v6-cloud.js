@@ -73,6 +73,10 @@ async function http(path,{method='GET',body,auth=true,prefer,ms=15000}={}){
 
 /* ---------- session ---------- */
 function setSes(at,rt,sec,via){const p=jwt(at)||{};C.ses={at,rt,exp:Date.now()+(+sec||3600)*1000,uid:p.sub,email:p.email||'',via:via||(C.ses&&C.ses.via)||'email'};keep()}
+// A session issued by the former default project cannot be refreshed here.
+if (jwt(C.ses?.at)?.iss === 'https://wghkbrtwrdrejmoswhza.supabase.co/auth/v1') {
+  delete C.url; delete C.key; C.pk=null; C.em=null; drop();
+}
 let refreshing=null;
 function fresh(){if(!signed())return Promise.reject(fail('auth','Not signed in.'));if(Date.now()<C.ses.exp-60e3)return Promise.resolve();
   return refreshing=refreshing||http('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:C.ses.rt},auth:false})
@@ -88,7 +92,7 @@ const here=()=>/^https?:$/.test(location.protocol)?location.origin+location.path
 const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 function authWhy(e){const m=String(e&&e.message||'');
   return e.code==='net'?'Could not reach the sign-in service. Check your connection and try again.'
-    :/not authori[sz]ed/i.test(m)?'This copy of HealthWiz cannot send sign-in emails yet (its email sender is not set up). Try Google, or ask whoever runs the app to set up email sending.'
+    :/not authori[sz]ed|email address.*allowed/i.test(m)?'The sign-in email service has not been configured for public accounts yet.'
     :e.code==='rate'||/security purposes|rate limit|too many/i.test(m)?'Too many sign-in emails were asked for. Please wait a minute and try again.'
     :/expired|invalid|otp|token/i.test(m)?'That code did not work. It may have expired, or been used already (opening the email link uses it up). Use the newest email, or tap SEND AGAIN for a new one.'
     :/provider is not enabled|unsupported provider/i.test(m)?'Google sign-in is not switched on for this copy of HealthWiz yet. Use your email instead.'

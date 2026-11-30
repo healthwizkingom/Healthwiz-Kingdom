@@ -5,7 +5,7 @@ const HWWorldStairs = (() => {
   const cache = new Map();
   const el = id => document.getElementById('world-' + id);
   const rpc = (name, body, auth = true) =>
-    HWCloud.api('/rest/v1/rpc/hw_stairs_' + name, { method: 'POST', body, auth, ms: 8000 });
+    HWCloud.api('/rest/v1/rpc/hw_' + (['visible','submit'].includes(name)?'rated_':'') + 'stairs_' + name, { method: 'POST', body, auth, ms: 8000 });
   const signed = () => !!HWCloud.who();
   const button = (action, label) => '<button type="button" class="g" data-a="' + action + '">' + label + '</button>';
   const pick = row => {
@@ -18,12 +18,25 @@ const HWWorldStairs = (() => {
       focus: () => [...(el('results')?.children || [])].find(b => b.dataset.stop === row.id)?.focus(),
       log: () => {
         workout = false;
-        redraw();
+        if (full) setFull(false); else redraw();
         el('detail')?.focus();
       }
     });
   };
-  let redraw;
+  let redraw, full = false;
+  function setFull(on) {
+    full = on;
+    document.documentElement.classList.toggle('cmp-fs', on);
+    redraw();
+    el('full')?.focus({preventScroll:true});
+  }
+  acts.worldfull = () => setFull(!full);
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || HWCampusStop.current) return;
+    const menu = el('map-menu');
+    if (menu?.open) { menu.open = false; menu.querySelector('summary').focus(); }
+    else if (full) setFull(false);
+  });
 
   function paint() {
     if (!el('results')) return;
@@ -57,7 +70,7 @@ const HWWorldStairs = (() => {
     const { w, s, e, n } = bounds;
     const campus = HWCampusData.records().filter(row => HWCampusData.placed(row) && row.latitude >= s && row.latitude <= n
       && (w <= e ? row.longitude >= w && row.longitude <= e : row.longitude >= w || row.longitude <= e))
-      .map(row => ({ id: row.id, name: row.name, lat: row.latitude, lng: row.longitude, campus: true }));
+      .map(row => ({ id: row.id, name: row.name, lat: row.latitude, lng: row.longitude, campus: true, appCategory: row.appCategory }));
     if (cached) results = cached.rows;
     if (!cached || Date.now() - cached.at > 60000) {
       message = 'Looking for shared staircases…';
@@ -137,7 +150,7 @@ const HWWorldStairs = (() => {
           result('submit-result', 'There is already a KMKU stop within 12 metres.');
           return;
         }
-        await rpc('submit', { label: v.name, details: v.notes, count_steps: v.steps === '' ? null : +v.steps, lng: +v.lng, lat: +v.lat });
+        await rpc('submit', { label: v.name, details: v.notes, count_steps: v.steps === '' ? null : +v.steps, lng: +v.lng, lat: +v.lat, intensity: v.intensity || null });
         node.reset();
         result('submit-result', 'Submitted for review. The stop will appear after approval.');
       } catch (e) { result('submit-result', e.code === 'http' ? e.message : 'Could not submit. Check your connection and sign-in, then try again.'); }
@@ -157,6 +170,7 @@ const HWWorldStairs = (() => {
     bind();
     if (host) {
       if (host.parentNode !== slot) slot.append(host);
+      document.documentElement.classList.toggle('cmp-fs', full);
       // MapLibre already observes container-size changes. A dialog redraw does not resize the map.
       paint();
       return;
@@ -173,6 +187,7 @@ const HWWorldStairs = (() => {
       } });
       if (generation !== loadGeneration) { next.destroy(); return; }
       controller = next;
+      document.documentElement.classList.toggle('cmp-fs', full);
 
     } catch (_) {
       if (generation !== loadGeneration) return;
@@ -186,25 +201,35 @@ const HWWorldStairs = (() => {
   }
   const coords = () => coordinate('Latitude','lat',85.05) + coordinate('Longitude','lng',180);
   const status = id => '<p id="world-' + id + '" role="status"></p>';
+  function mapMenu() {
+    return '<details class="world-map-menu" id="world-map-menu">'
+      + '<summary class="hudbtn" aria-label="HealthWiz map menu"><img src="assets/icons/icon-192.png" alt="" width="56" height="56"></summary>'
+      + '<div class="world-menu-panel"><strong>Map controls</strong>'
+      + '<div class="row">'+button('worldlocate','Find nearby stairs')+button('worldhideavatar','Hide my character')
+      + button('world3d','Tilt in 3D')+button('world2d','Flatten to 2D')+button('worldrefresh','Refresh map stops')
+      + button('worldfull',full?'Exit fullscreen':'Enter fullscreen')+button('cmpkmku','Open KMKU campus')+'</div>'
+      + '<p>Mild: green · Moderate: gold · Vigorous: red · Unrated: purple</p></div></details>';
+  }
   function html() {
     const stop = selected;
+    const intensity = {MILD:'Mild',MODERATE:'Moderate',VIGOROUS:'Vigorous'}[stop?.intensity];
     const details = stop ? '<section class="card" id="world-detail" tabindex="-1"><h3>'+esc(stop.name)+'</h3>'
-      + '<p>Community staircase · '+(stop.steps == null ? 'Step count unavailable' : stop.steps+' community-reported steps')+'</p>'
+      + '<p>Community staircase · '+(intensity ? intensity+' (community rating)' : 'Unrated')+' · '+(stop.steps == null ? 'Step count unavailable' : stop.steps+' community-reported steps')+'</p>'
       + (stop.notes ? '<p>'+esc(stop.notes)+'</p>' : '')
       + '<p>'+HWCampusData.activity('shared:'+stop.id).sessions+' saved sessions here</p>'
       + '<div class="row">'+button('worldcasual','Log a climb')+button('worldworkout','Log a workout')+'</div>'
       + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true })
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>' : '';
     return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldhideavatar','Hide character')+button('worldrefresh','Refresh stops')+button('world3d','3D view')+button('world2d','2D view')+'</div>'
-      + '<p>Drag or zoom to explore. 3D buildings appear when you zoom in; their heights depend on available map data. Gold hearts mark stops where you logged a climb.</p>'
-      + '<div class="cmpstage" id="world-stage"><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+HWCampusStop.html(true)+'</div>'
+      + '<p>Drag or zoom to explore. 3D buildings appear when you zoom in; their heights depend on available map data. Heart colors show intensity: green is mild, gold is moderate, red is vigorous, and purple is unrated.</p>'
+      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+mapMenu()+HWCampusStop.html(true)+'</div>'
       + status('location')+status('tiles')+status('status')
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
       + '<div class="row" id="world-results" role="group" aria-label="Staircases in view"></div>'+details
       + (signed() ? '<details id="world-submit-panel"><summary>Submit a staircase</summary><p>Choose a public staircase. Pan to the bottom of the stairs and use the map centre, or adjust the coordinates below. The submitted position becomes public after approval.</p>'
         + '<form id="world-submit">'+button('worldcenter','Use map centre')+coords()
         + '<label>Name<input name="name" required minlength="3" maxlength="100"></label><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
-        + '<label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Submit for review</button></form>'
+        + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Submit for review</button></form>'
         + status('submit-result')+button('worldmine','Check my submissions')+status('mine')+'</details>' : '<p>Sign in from Settings to submit a staircase.</p>')+'</div>';
   }
   acts.worldmine = async () => {
@@ -236,6 +261,8 @@ const HWWorldStairs = (() => {
   acts.worldworkout = () => { workout = true; redraw(); };
   return { html, mount, destroy() {
     HWCampusStop.clearWorld();
+    full = false;
+    document.documentElement.classList.remove('cmp-fs');
     ++locationRequest;
     ++loadGeneration;
     ++queryGeneration;
