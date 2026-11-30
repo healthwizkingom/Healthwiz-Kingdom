@@ -58,6 +58,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     route: async page => {
       await page.route('https://tile.openstreetmap.org/**', r => r.abort());
       await page.route('https://tiles.openfreemap.org/**', r => r.abort());
+      await page.route('https://tiles.mapterhorn.com/**', r => r.abort());
       // Campus WebGL is covered separately. Exercise the campus fallback on return.
       await page.route('**/data/campus-osm.geojson', route => route.abort());
       await page.exposeFunction('stairRequest', (path, options) => {
@@ -92,7 +93,14 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await jump('35','139');
     await page.waitForSelector('#world-slot .world-stops3d', { timeout: 30000 });
     assert.ok(reqs.some(url => /heart-stop[.]glb$/.test(url)));
+    await page.getByRole('button', { name:'Public park steps' }).waitFor();
+    // The test stop is at the camera center after the coordinate jump.
+    await page.locator('#world-slot canvas.maplibregl-canvas').click();
+    await page.getByRole('dialog', { name:'Public park steps' }).waitFor();
+    await page.getByRole('button', { name:'Close and go back to the map' }).press('Escape');
+    await page.locator('#cmpstop').waitFor({ state:'hidden' });
     await page.getByRole('button', { name:'Public park steps' }).click();
+    await page.getByRole('button', { name:'Log a climb here' }).click();
     assert.match(await page.locator('#world-detail').textContent(), /Step count unavailable.*<b>Public path<[/]b>/s);
     await page.locator('#ss').fill('24');
     await page.locator('#sc').fill('2');
@@ -122,6 +130,14 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(!reqs.some(url => /campus-osm|campus[^/]*[.]glb$/.test(url)));
+    await page.evaluate(() => {
+      navigator.geolocation.getCurrentPosition = allow => allow({ coords: { latitude:35, longitude:139 } });
+    });
+    await page.getByRole('button', { name:'Use my location' }).click();
+    await page.waitForSelector('#world-slot .world-avatar-ready', { timeout:30000 });
+    assert.ok(reqs.some(url => /assets\/models\/avatars\/[^/]+[.]glb$/.test(url)));
+    await page.getByRole('button', { name:'Hide character' }).click();
+    await page.locator('#world-slot .world-avatar-ready').waitFor({ state:'hidden' });
     await page.getByRole('button', { name:'Return to KMKU' }).click();
     await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
     assert.equal(await page.evaluate(() => HWCampusData.record('ST14').id), 'ST14');

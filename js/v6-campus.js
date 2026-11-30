@@ -462,6 +462,6 @@ addEventListener('pagehide',()=>{if(M.ctl)persist()});
 /* Layout and the panel (they work without the map). The map's own pieces (markers, clusters, labels) are in
    observatory/observatory.css. The map stage takes the mode's colour tokens; the panel keeps the app's theme. */
 // the styles are in v6-campus-css.js (kept apart so each file stays under the 64 KB limit of tests/00-fidelity)
-return{points,unmapped,focus,show,openLog,why,openSheet,closeSheet,here,redraw:()=>keep(),hudParts:()=>({items:ctls(),find:finder(),legend:legend()}),get selected(){return V.sid},get map(){return M.ctl},get viewer(){return P3.ctl},
+return{avatarUrl:avUrl,points,unmapped,focus,show,openLog,why,openSheet,closeSheet,here,redraw:()=>keep(),hudParts:()=>({items:ctls(),find:finder(),legend:legend()}),get selected(){return V.sid},get map(){return M.ctl},get viewer(){return P3.ctl},
   get me(){return{st:ME.st,far:ME.far,follow:ME.follow,choose:ME.choose,avatar:avGet(),last:ME.last}},
   get state(){return{sid:V.sid,grp:V.grp,mode:V.mode,full:V.full,vw:V.vw,v3:P3.st,shown:P3.shown,tab:V.tab,f:V.f,q:V.q,terr:V.terr,bld:V.bld,cam:V.cam,map:M.st,msg:M.msg,me:V.me,err:V.err}}}})();

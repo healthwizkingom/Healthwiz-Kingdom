@@ -7,34 +7,35 @@
    heart and shrinks it onto its post. With reduced motion the disc simply appears and disappears.
    State: memory only (which stop is open); nothing is saved. */
 const HWCampusStop=(()=>{
+let world=null;
 let cur=null,enter=false,dx=0,dy=0,ds=260;
 const NOPHOTO='<div class="cmpphoto" role="img" aria-label="No photo of this staircase yet">'+HWPixel.icon('camera',2)+'<span>No photo yet</span><small>A photo of this staircase will go here once it is taken.</small></div>';
 const CAT={MILD:['Mild',1],MODERATE:['Moderate',2],VIGOROUS:['Vigorous',3]};
 const rec=id=>typeof HWCampusData!=='undefined'?HWCampusData.record(id):null;
 const ctl=()=>typeof HWCampus!=='undefined'?HWCampus.map:null;
 /** Where the heart is, from the middle of the map stage (px): the disc grows from there. */
-function from(id){const c=ctl(),st=document.getElementById('cmpstage');if(!c||!c.ready||!st||typeof HWCampus==='undefined')return[0,0];
+function from(id){if(world)return world.offset();const c=ctl(),st=document.getElementById('cmpstage');if(!c||!c.ready||!st||typeof HWCampus==='undefined')return[0,0];
   const g=HWCampus.points().find(p=>p.items.some(s=>s.id===id)),q=g&&c.screenOf(g.key);if(!q)return[0,0];
   const m=c.map.getContainer().getBoundingClientRect(),r=st.getBoundingClientRect();
   return[Math.round(m.left-r.left+q.x-r.width/2),Math.round(m.top-r.top+q.y-26-r.height/2)]}
 /** The disc's size: as big as the map stage allows below the name and above the button, at most 300 px. */
-function size(){const st=document.getElementById('cmpstage');if(!st)return 260;const r=st.getBoundingClientRect();return Math.max(140,Math.min(300,r.height-200,r.width-80))}
-function open(id){const s=rec(id);if(!s)return;[dx,dy]=from(id);ds=size();cur=id;enter=true;
+function size(){const st=document.getElementById(world?'world-stage':'cmpstage');if(!st)return 260;const r=st.getBoundingClientRect();return Math.max(140,Math.min(300,r.height-200,r.width-80))}
+function open(id,adapter){world=adapter||null;const s=world?.stop||rec(id);if(!s)return;[dx,dy]=from(id);ds=size();cur=id;enter=true;
   const y=scrollY;render();scrollTo(0,y);setTimeout(()=>{enter=false},700);
   // the whole stop on screen: above the bottom navigation bar of phones, below the top
-  const st=document.getElementById('cmpstage'),nav=document.getElementById('nav');
+  const st=document.getElementById(world?'world-stage':'cmpstage'),nav=document.getElementById('nav');
   if(st){const r=st.getBoundingClientRect(),nt=nav&&getComputedStyle(nav).position==='fixed'?Math.min(innerHeight,nav.getBoundingClientRect().top):innerHeight;
     if(r.bottom>nt)scrollBy(0,Math.min(r.top,r.bottom-nt+6));else if(r.top<0)scrollBy(0,r.top)}
   const b=document.querySelector('#cmpstop .cmpstopx');if(b)b.focus({preventScroll:true})}
-function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){cur=null;if(then)then();return}
-  const id=cur;[dx,dy]=from(id);el.style.setProperty('--dx',dx+'px');el.style.setProperty('--dy',dy+'px');
-  const done=()=>{if(cur!==id)return;cur=null;el.remove();if(then)then()};
+function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){cur=null;world=null;if(then)then();return}
+  const id=cur,adapter=world;[dx,dy]=from(id);el.style.setProperty('--dx',dx+'px');el.style.setProperty('--dy',dy+'px');
+  const done=()=>{if(cur!==id||world!==adapter)return;cur=null;world=null;el.remove();if(then)then();else adapter?.focus()};
   if(HWUI.reduced())return done();
   el.classList.remove('enter');el.classList.add('out');setTimeout(done,460)}
-function html(){const s=cur&&rec(cur);if(!s)return '';const c=CAT[s.appCategory]||['–',2];
+function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory]||['–',2];
   return '<div class="cmpstop c'+c[1]+(enter?' enter':'')+'" id="cmpstop" role="dialog" aria-modal="false" aria-labelledby="cmpstop-t" style="--dx:'+dx+'px;--dy:'+dy+'px;--ds:'+ds+'px">'
     +'<div class="cmpstopbg" aria-hidden="true"></div>'
-    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location')+'</small></div>'
+    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world?'Community staircase · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
     +'<div class="cmpdisc"><div class="cmpdiscr" aria-hidden="true"></div>'+(s.photo?'<div class="cmpphoto has"><img class="cmpimg" src="'+esc(s.photo)+'" alt="Photo of '+esc(s.name)+'" decoding="async"></div>':NOPHOTO)+'</div>'
     +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button></div>'
     +'<button type="button" class="cmpstopx" data-a="cmpstopx" aria-label="Close and go back to the map">×</button></div>'}
@@ -42,10 +43,10 @@ acts.cmpstopx=()=>close();
 // a photo that cannot load (offline, file missing): the disc shows the "no photo" frame instead of a broken image
 document.addEventListener('error',e=>{const i=e.target;if(i&&i.classList&&i.classList.contains('cmpimg')){const h=document.createElement('div');h.innerHTML=NOPHOTO;i.parentNode.replaceWith(h.firstChild)}},true);
 // with the map, Details are the sheet inside it (js/v6-campus-hud.js): it rises to half the map
-acts.cmpstoplog=()=>close(()=>{if(typeof HWCampusHud!=='undefined'&&document.querySelector('.hudbtn')){HWCampus.openSheet('stairs','half');return}const e=document.getElementById('cmpdet')||document.getElementById('cmplog');if(e)e.scrollIntoView({block:'start',behavior:HWUI.reduced()?'auto':'smooth'})});
+acts.cmpstoplog=()=>{if(world)return close(world.log);close(()=>{if(typeof HWCampusHud!=='undefined'&&document.querySelector('.hudbtn')){HWCampus.openSheet('stairs','half');return}const e=document.getElementById('cmpdet')||document.getElementById('cmplog');if(e)e.scrollIntoView({block:'start',behavior:HWUI.reduced()?'auto':'smooth'})});};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&cur&&S.v==='campus'&&!document.querySelector('dialog[open], .hwh-pop:not([hidden])'))close()});
-HWEvents.on('page:viewed',e=>{if(e&&e.view!=='campus'){cur=null;enter=false}});
-HWEvents.on('data:reset',()=>{cur=null});
+HWEvents.on('page:viewed',e=>{if(e&&e.view!=='campus'){cur=null;world=null;enter=false}});
+HWEvents.on('data:reset',()=>{cur=null;world=null});
 
 HWUI.css('campusstop',`
 .cmpstop{position:absolute;inset:0;z-index:9;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;justify-items:center;align-items:center;padding:14px 12px 16px;--mc:var(--m2,#f2c14e)}
@@ -76,4 +77,4 @@ html.hw-rm .cmpstop *,html.hw-still .cmpstop *{animation:none!important}
 .cmpdet.pop{animation:detpop .45s cubic-bezier(.2,.8,.25,1)}@keyframes detpop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
 html.hw-rm .cmpdet.pop,html.hw-still .cmpdet.pop{animation:none}
 `);
-return{open,close,html,get current(){return cur}}})();
+return{open,close,html,clearWorld(){if(world){world=null;cur=null;enter=false}},get current(){return cur}}})();

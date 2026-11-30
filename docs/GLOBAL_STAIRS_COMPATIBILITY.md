@@ -66,6 +66,14 @@ with a tile service suitable for the expected traffic and update the image and c
 origins in `index.html` and the hosting CSP, if any. The world view does not prefetch
 or precache third-party tiles.
 
+World stairs uses Mapterhorn elevation tiles in 3D from zoom 9, and OpenFreeMap
+building and label data for buildings, places, streets and landmarks. Coverage and
+building heights depend on the map data. Choosing **2D view**, or losing access to
+the elevation tiles, keeps the base map usable without relief. These sources are
+credited on the map. Tapping an individual heart opens the KMKU stop panel and its
+climb action. **Use my location** places the character chosen by the existing
+KMKU avatar settings. **Hide character** removes the marker from the view.
+
 The device location request recentres the World view. Tile and staircase services receive
 the area being viewed as part of ordinary browsing, including after recentering. No
 device location field is published or saved. A submission sends only the coordinates

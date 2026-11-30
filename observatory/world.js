@@ -14,6 +14,7 @@ export function createWorld({ container, browse, select, basemap }) {
     pixelRatio: 1, fadeDuration: 0, attributionControl: false,
     style: {
       version: 8,
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: 17 }
       },
@@ -30,17 +31,69 @@ export function createWorld({ container, browse, select, basemap }) {
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
   let ready = false, gone = false, rows = [], lastData, stopLayer = null, modelKeys = '';
+  let avatar, avatarMarker, avatarFix, avatarVersion = 0;
+  const altitude = (lng, lat) => map.queryTerrainElevation([lng,lat]) || 0;
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    /\bhw-(still|q-performance)\b/.test(document.documentElement.className);
+  function hideAvatar() {
+    ++avatarVersion;
+    avatarFix = null;
+    container.classList.remove('world-avatar-ready');
+    avatar?.show(false);
+    avatarMarker?.remove();
+    avatarMarker = null;
+  }
+
+  async function showAvatar(lng, lat, path) {
+    const version = ++avatarVersion;
+    avatarFix = { lng, lat };
+    avatarMarker?.remove();
+    avatarMarker = new ML.Marker({ color: '#9067db', opacityWhenCovered: '1' })
+      .setLngLat([lng,lat]).addTo(map);
+    if (avatar) {
+      avatar.moveTo(lng,lat,true);
+      avatar.show(true);
+      if (avatar.ready) { avatarMarker.remove(); avatarMarker = null; container.classList.add('world-avatar-ready'); }
+      return;
+    }
+    try {
+      const { createAvatarLayer } = await import('./avatar.js');
+      if (gone || version !== avatarVersion) return;
+      avatar = createAvatarLayer({
+        ML, url: new URL('../' + path, import.meta.url).href,
+        heightAt: altitude, terrainOn: () => !!map.getTerrain(),
+        reduced, mode: () => 'fantasy',
+        onReady: () => {
+          if (gone || !avatarFix) return;
+          avatarMarker?.remove();
+          avatarMarker = null;
+          container.classList.add('world-avatar-ready');
+        }
+      });
+      map.addLayer(avatar);
+      avatar.moveTo(lng,lat,true);
+      avatar.show(true);
+    } catch (_) { /* The position marker remains usable. */ }
+  }
   const visibleStops = () => {
     if (!stopLayer || !ready || gone || !map.getLayer('stop')) return;
     const ids = new Set(map.queryRenderedFeatures({ layers: ['stop'] }).map(f => f.properties.id));
     const visible = rows.filter(row => ids.has(row.id));
-    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat]));
+    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat, row.visited]));
     if (key === modelKeys) return;
     modelKeys = key;
-    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: 2, dx: 0 })));
+    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: row.visited ? 1 : 2, dx: 0 })));
   };
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
-  map.on('moveend', refresh);
+  let in3D = true, terrainFailed = false;
+  function updateTerrain() {
+    if (gone || !ready || !map.getSource('world-elevation')) return;
+    const enable = in3D && !terrainFailed && map.getZoom() >= 9;
+    if (enable !== !!map.getTerrain()) {
+      map.setTerrain(enable ? { source:'world-elevation', exaggeration:1 } : null);
+    }
+  }
+  map.on('moveend', () => { updateTerrain(); refresh(); });
   let lastVisibilityCheck = 0;
   map.on('render', () => {
     const now = performance.now();
@@ -49,7 +102,7 @@ export function createWorld({ container, browse, select, basemap }) {
       visibleStops();
     }
   });
-  map.on('error', e => { if (!gone) basemap(e.sourceId === 'buildings' ? '3D buildings are unavailable. The map and staircase list remain available.' : 'Map tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
+  map.on('error', e => { if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; } if (!gone) basemap(e.sourceId === 'buildings' ? '3D buildings are unavailable. The map and staircase list remain available.' : 'Map tiles may be unavailable. You can still browse shared stops and use coordinates.'); });
   map.on('sourcedata', e => {
     if (!gone && e.sourceId === 'base' && e.tile?.state === 'loaded') basemap('');
   });
@@ -81,6 +134,7 @@ export function createWorld({ container, browse, select, basemap }) {
     map.addLayer({
       id: 'world-buildings', type: 'fill-extrusion', source: 'buildings', 'source-layer': 'building', minzoom: 14,
       filter: ['!', ['has', 'hide_3d']],
+      layout: { visibility: in3D ? 'visible' : 'none' },
       paint: {
         'fill-extrusion-color': '#b6a8c8',
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
@@ -88,13 +142,35 @@ export function createWorld({ container, browse, select, basemap }) {
         'fill-extrusion-opacity': 0.86
       }
     }, 'cluster');
+    map.addSource('world-elevation', {
+      type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'],
+      encoding: 'terrarium', tileSize:512, maxzoom:12,
+      attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
+    });
+    updateTerrain();
+    for (const [id, sourceLayer, minzoom, placement] of [
+      ['world-place-names', 'place', 6, 'point'],
+      ['world-road-names', 'transportation_name', 14, 'line'],
+      ['world-landmarks', 'poi', 16, 'point']
+    ]) {
+      map.addLayer({
+        id, type: 'symbol', source: 'buildings', 'source-layer': sourceLayer, minzoom,
+        filter: ['has','name'],
+        layout: {
+          'text-field': ['coalesce',['get','name:latin'],['get','name']],
+          'text-font': ['Noto Sans Regular'], 'text-size': 12, 'symbol-placement': placement,
+          'text-max-width': 10, 'text-padding': 4
+        },
+        paint: { 'text-color': '#2f2843', 'text-halo-color': '#fff9f3', 'text-halo-width': 1.5 }
+      }, 'cluster');
+    }
     import('./stops3d.js').then(({ createStopLayer }) => {
       if (gone) return;
       stopLayer = createStopLayer({
         ML, url: new URL('../assets/models/heart-stop.glb', import.meta.url).href,
-        colours: { 1: '#79d7bd', 2: '#d484cf', 3: '#ef8e86' },
-        heightAt: () => 0, terrainOn: () => false, shown: () => true,
-        motion: () => !matchMedia('(prefers-reduced-motion: reduce)').matches && !/\bhw-(still|q-performance)\b/.test(document.documentElement.className),
+        colours: { 1: '#f3ca64', 2: '#d484cf', 3: '#ef8e86' },
+        heightAt: altitude, terrainOn: () => !!map.getTerrain(), shown: () => true,
+        motion: () => !reduced(),
         ambient: () => true, night: () => true,
         onReady: () => {
           if (gone) return;
@@ -108,7 +184,16 @@ export function createWorld({ container, browse, select, basemap }) {
       map.addLayer(stopLayer, 'stop');
     }).catch(() => { stopLayer = null; });
   });
-  map.on('click','stop', e => select(rows.find(row => row.id === e.features[0].properties.id)));
+  map.on('click', e => {
+    const { x, y } = e.point;
+    if (map.queryRenderedFeatures(e.point, { layers:['cluster'] }).length) return;
+    const [hit] = map.queryRenderedFeatures([[x-16,y-12],[x+16,y+48]], { layers:['stop'] });
+    const row = hit && rows.find(row => row.id === hit.properties.id);
+    if (row) {
+      stopLayer?.select(row.id);
+      select(row);
+    }
+  });
   map.on('click','cluster', async e => {
     const feature = e.features[0];
     try {
@@ -118,7 +203,17 @@ export function createWorld({ container, browse, select, basemap }) {
   });
   return {
     map, refresh,
-    set3D(on) { map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -15 : 0, duration: 0 }); },
+    showAvatar, hideAvatar,
+    heartOffset(row) {
+      const q = map.project([row.lng,row.lat]);
+      return [Math.round(q.x-container.clientWidth/2), Math.round(q.y-container.clientHeight/2-26)];
+    },
+    set3D(on) {
+      in3D = on;
+      if (map.getLayer('world-buildings')) map.setLayoutProperty('world-buildings','visibility',on?'visible':'none');
+      updateTerrain();
+      map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -15 : 0, duration: 0 });
+    },
     show(stops) {
       rows = stops;
       if (!ready) return;
@@ -137,6 +232,7 @@ export function createWorld({ container, browse, select, basemap }) {
     destroy() {
       if (gone) return;
       gone = true;
+      hideAvatar();
       container.remove();
       // MapLibre 4.7 calls WEBGL_lose_context during removal. Forcing context
       // loss can block Chromium's software renderer while other canvases are

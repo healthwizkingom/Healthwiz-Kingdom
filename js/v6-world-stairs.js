@@ -12,8 +12,16 @@ const HWWorldStairs = (() => {
     if (!row) return;
     if (row.campus) { acts.cmpkmku(); acts.cmppick({ id: row.id, from: 'find' }); return; }
     selected = row;
-    redraw();
-    el('detail')?.focus();
+    HWCampusStop.open(row.id, {
+      stop: row,
+      offset: () => controller?.heartOffset(row) || [0,0],
+      focus: () => [...(el('results')?.children || [])].find(b => b.dataset.stop === row.id)?.focus(),
+      log: () => {
+        workout = false;
+        redraw();
+        el('detail')?.focus();
+      }
+    });
   };
   let redraw;
 
@@ -29,6 +37,7 @@ const HWWorldStairs = (() => {
       b.type = 'button';
       b.className = 'g';
       b.textContent = row.name + (hasVisit(row) ? ' · Visited' : '');
+      b.dataset.stop = row.id;
       b.onclick = () => pick(row);
       return b;
     }));
@@ -74,25 +83,26 @@ const HWWorldStairs = (() => {
     paint();
   }
 
-  function locate(prompt) {
-    const generation = loadGeneration;
+  let locationRequest = 0;
+  function locate() {
+    const generation = ++locationRequest;
     if (!navigator.geolocation || !window.isSecureContext) {
       locationMessage = 'Device location is unavailable. Pan the map or enter coordinates.';
       paint();
       return;
     }
-    const request = () => navigator.geolocation.getCurrentPosition(p => {
-      if (generation !== loadGeneration || !controller) return;
-      jump(p.coords.longitude, Math.max(-85.05, Math.min(85.05, p.coords.latitude)));
+    navigator.geolocation.getCurrentPosition(p => {
+      if (generation !== locationRequest || !controller) return;
+      const lat = Math.max(-85.05, Math.min(85.05, p.coords.latitude));
+      controller.showAvatar(p.coords.longitude, lat, HWCampus.avatarUrl());
+      jump(p.coords.longitude, lat);
+      locationMessage = 'Your position is shown on your map.';
+      paint();
     }, () => {
-      if (generation !== loadGeneration) return;
+      if (generation !== locationRequest) return;
       locationMessage = 'Device location is unavailable. Pan the map or enter coordinates.';
       paint();
     }, { timeout: 10000, maximumAge: 30000 });
-    if (prompt) request();
-    else navigator.permissions?.query({ name: 'geolocation' }).then(p => {
-      if (generation === loadGeneration && p.state === 'granted') request();
-    }).catch(() => {});
   }
 
   function jump(lng, lat) {
@@ -147,7 +157,7 @@ const HWWorldStairs = (() => {
     bind();
     if (host) {
       if (host.parentNode !== slot) slot.append(host);
-      controller?.map.resize();
+      // MapLibre already observes container-size changes. A dialog redraw does not resize the map.
       paint();
       return;
     }
@@ -163,7 +173,7 @@ const HWWorldStairs = (() => {
       } });
       if (generation !== loadGeneration) { next.destroy(); return; }
       controller = next;
-      locate(false);
+
     } catch (_) {
       if (generation !== loadGeneration) return;
       message = 'The world map could not start. Return to KMKU for staircase details and history.';
@@ -185,9 +195,9 @@ const HWWorldStairs = (() => {
       + '<div class="row">'+button('worldcasual','Log a climb')+button('worldworkout','Log a workout')+'</div>'
       + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true })
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>' : '';
-    return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldrefresh','Refresh stops')+button('world3d','3D view')+button('world2d','2D view')+'</div>'
+    return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldhideavatar','Hide character')+button('worldrefresh','Refresh stops')+button('world3d','3D view')+button('world2d','2D view')+'</div>'
       + '<p>Drag or zoom to explore. 3D buildings appear when you zoom in; their heights depend on available map data. Gold hearts mark stops where you logged a climb.</p>'
-      + '<div class="cmpstage"><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div></div>'
+      + '<div class="cmpstage" id="world-stage"><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+HWCampusStop.html(true)+'</div>'
       + status('location')+status('tiles')+status('status')
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
       + '<div class="row" id="world-results" role="group" aria-label="Staircases in view"></div>'+details
@@ -214,11 +224,19 @@ const HWWorldStairs = (() => {
   };
   acts.world3d = () => controller?.set3D(true);
   acts.world2d = () => controller?.set3D(false);
-  acts.worldlocate = () => locate(true);
+  acts.worldlocate = locate;
+  acts.worldhideavatar = () => {
+    ++locationRequest;
+    controller?.hideAvatar();
+    locationMessage = '';
+    paint();
+  };
   acts.worldrefresh = () => { cache.clear(); controller?.refresh(); };
   acts.worldcasual = () => { workout = false; redraw(); };
   acts.worldworkout = () => { workout = true; redraw(); };
   return { html, mount, destroy() {
+    HWCampusStop.clearWorld();
+    ++locationRequest;
     ++loadGeneration;
     ++queryGeneration;
     controller?.destroy();
