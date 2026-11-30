@@ -1,3 +1,5 @@
+import { addWorldScenery, addWorldStars, worldCanopies, worldLight, worldSky } from './world-scenery.js';
+
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const colours = { 1:'#7ee07c', 2:'#f6c94f', 3:'#ff7b6e', 4:'#c69df5' };
 const category = row => ({ MILD:1, MODERATE:2, VIGOROUS:3 }[row.appCategory || row.intensity] || 4);
@@ -46,14 +48,14 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     style: {
       version: 8,
       projection: { type: 'globe' },
-      sky: { 'sky-color': '#141d38', 'horizon-color': '#b8d6ed', 'atmosphere-blend': performanceMode ? 0 : 0.45 },
-      light: { anchor:'map', color:'#fff4e4', intensity:0.42, position:[1.5,215,45] },
+      sky: worldSky(!performanceMode),
+      light: worldLight,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: individualStopZoom - 1 }
       },
       layers: [
-        { id: 'background', type: 'background', paint: { 'background-color': '#202944' } },
+        { id: 'background', type: 'background', paint: { 'background-color': '#29395c' } },
         { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
           paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } },
         { id: 'stop', type: 'symbol', source: 'stairs', filter: ['!', ['has','point_count']],
@@ -62,6 +64,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       ]
     }
   });
+  addWorldStars(container);
   map.addControl(new ML.AttributionControl({ compact: false }), 'bottom-right');
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
@@ -69,6 +72,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   let avatar, avatarMarker, avatarFix, avatarVersion = 0;
   let in3D = true, terrainFailed = false, closeView = false;
   let gridOn = false, gridCell = '', gridBounds = '';
+  let canopyTimer, canopySignature = '';
   const altitude = (lng, lat) => map.queryTerrainElevation([lng,lat]) || 0;
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches ||
     /\bhw-(still|q-performance)\b/.test(document.documentElement.className);
@@ -169,9 +173,28 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   function updateTerrain() {
     if (gone || !ready || !map.getSource('world-elevation')) return;
     const enable = in3D && !terrainFailed && map.getZoom() >= detailZoom;
+    if (map.getLayer('world-relief')) map.setLayoutProperty('world-relief','visibility',in3D && !terrainFailed ? 'visible' : 'none');
     if (enable !== !!map.getTerrain()) {
       map.setTerrain(enable ? { source:'world-elevation', exaggeration:1 } : null);
     }
+  }
+  function scheduleCanopies() {
+    if (performanceMode || gone || canopyTimer !== undefined) return;
+    canopyTimer = setTimeout(() => {
+      canopyTimer = undefined;
+      const source = map.getSource('world-canopies');
+      if (!source) return;
+      const drawTrees = in3D && map.getZoom() >= 15;
+      const data = drawTrees ? worldCanopies([
+        ...map.querySourceFeatures('buildings', { sourceLayer:'park' }),
+        ...map.querySourceFeatures('buildings', { sourceLayer:'landcover', filter:['==',['get','class'],'wood'] })
+      ],map.getCenter(),map.getBounds()) : empty();
+      const signature = JSON.stringify(data);
+      if (signature !== canopySignature) {
+        canopySignature = signature;
+        source.setData(data);
+      }
+    },120);
   }
   function updateGrid() {
     const source = map.getSource('world-grid');
@@ -213,6 +236,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     if (updateView()) return;
     updateTerrain();
     updateGrid();
+    scheduleCanopies();
     refresh();
   });
   let lastVisibilityCheck = 0;
@@ -247,8 +271,9 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     basemap('Map tiles may be unavailable. You can still browse shared stops and use coordinates.');
   });
   map.on('sourcedata', e => {
-    if (gone || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded' || !map.getLayer('base')) return;
-    if (map.getLayoutProperty('base','visibility') !== 'none') {
+    if (gone || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded') return;
+    scheduleCanopies();
+    if (map.getLayer('base') && map.getLayoutProperty('base','visibility') !== 'none') {
       map.setLayoutProperty('base','visibility','none');
       map.setLayoutProperty('world-vector-ground','visibility','visible');
       basemap('');
@@ -268,74 +293,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     }
     ready = true;
     refresh();
-    map.addLayer({ id:'world-vector-ground', type:'background', paint:{ 'background-color':'#e9e7dd' } }, 'cluster');
-    map.addSource('buildings', {
-      type: 'vector', url: 'https://tiles.openfreemap.org/planet',
-      attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
-    });
-    for (const [id, sourceLayer, color] of [
-      ['land-cover','landcover',['match',['get','class'],'wood','#acc49e','grass','#c5d6ac','sand','#e4dac2','ice','#f4f7f7','#d8dec9']],
-      ['land-use','landuse',['match',['get','class'],'residential','#dfdbd4','industrial','#d7d3d2','cemetery','#c2cfb6','pitch','#b2c9a3','school','#e5dccd','#e4e1d8']],
-      ['parks','park','#bdd0ad'], ['water','water','#87b6ce']
-    ]) {
-      map.addLayer({ id, type:'fill', source:'buildings', 'source-layer':sourceLayer,
-        paint:{ 'fill-color':color } }, 'cluster');
-    }
-    map.addLayer({
-      id:'world-boundaries', type:'line', source:'buildings', 'source-layer':'boundary',
-      filter:['==',['get','admin_level'],2],
-      paint:{ 'line-color':'#776f92', 'line-width':1, 'line-opacity':0.65, 'line-dasharray':[3,2] }
-    }, 'cluster');
-    const mainRoad = ['in',['get','class'],['literal',['motorway','trunk','primary','secondary']]];
-    const footpath = ['in',['get','class'],['literal',['path','track']]];
-    for (const [id, filter, minzoom, widths, colors] of [
-      ['local-roads', ['all',['!',mainRoad],['!',footpath]], 11, [0.9,8], ['#c5baaa','#fffdf5']],
-      ['main-roads', mainRoad, 6, [1.5,13], ['#bc9e77','#f5dfad']],
-      ['paths', footpath, 14, [0.6,2.5], ['#cdc0aa','#ece1cb']]
-    ]) {
-      for (const [part,color,scale] of [['edge',colors[0],1.45],['surface',colors[1],1]]) {
-        map.addLayer({ id:id+'-'+part, type:'line', source:'buildings', 'source-layer':'transportation',
-          minzoom, filter:['all',['==',['geometry-type'],'LineString'],filter],
-          layout:{ 'line-join':'round', 'line-cap':'round' },
-          paint:{ 'line-color':color, 'line-width':['interpolate',['exponential',1.5],['zoom'],12,widths[0]*scale,18,widths[1]*scale] } }, 'cluster');
-      }
-    }
-    map.addLayer({ id:'world-building-footprints', type:'fill', source:'buildings',
-      'source-layer':'building', minzoom:13, paint:{ 'fill-color':'#c3b9b0' } }, 'cluster');
-    map.addLayer({
-      id: 'world-buildings', type: 'fill-extrusion', source: 'buildings', 'source-layer': 'building', minzoom: 14,
-      filter: ['!', ['has', 'hide_3d']],
-      layout: { visibility: in3D ? 'visible' : 'none' },
-      paint: {
-        'fill-extrusion-color': '#d3c5b5',
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 0],
-        'fill-extrusion-opacity': 1
-      }
-    }, 'cluster');
-    map.addSource('world-elevation', {
-      type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'],
-      encoding: 'terrarium', tileSize:512, maxzoom:12,
-      attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
-    });
+    addWorldScenery(map,{ in3D, performanceMode });
     updateTerrain();
-    for (const [id, sourceLayer, minzoom, placement] of [
-      ['world-place-names', 'place', 2, 'point'],
-      ['world-road-names', 'transportation_name', 14, 'line'],
-      ['world-landmarks', 'poi', 16, 'point']
-    ]) {
-      map.addLayer({
-        id, type: 'symbol', source: 'buildings', 'source-layer': sourceLayer, minzoom,
-        filter: ['has','name'],
-        layout: {
-          'text-field': ['coalesce',['get','name:latin'],['get','name']],
-          'text-font': ['Noto Sans Regular'], 'text-size': 12, 'symbol-placement': placement,
-          'symbol-sort-key': ['coalesce', ['get','rank'], 99],
-          'text-max-width': 10, 'text-padding': 4
-        },
-        paint: { 'text-color': '#2f2843', 'text-halo-color': '#fff9f3', 'text-halo-width': 1.5 }
-      }, 'cluster');
-    }
     map.addSource('world-grid', { type:'geojson', data:empty() });
     map.addLayer({
       id:'world-grid-selection', type:'fill', source:'world-grid', filter:['==',['get','key'],''],
@@ -407,8 +366,11 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     set3D(on) {
       in3D = on;
       if (ready) map.setProjection({ type:on ? 'globe' : 'mercator' });
-      if (map.getLayer('world-buildings')) map.setLayoutProperty('world-buildings','visibility',on?'visible':'none');
+      for (const layer of ['world-buildings','world-trees']) {
+        if (map.getLayer(layer)) map.setLayoutProperty(layer,'visibility',on ? 'visible' : 'none');
+      }
       updateTerrain();
+      scheduleCanopies();
       map.easeTo({ pitch: on && closeView ? 52 : 0, bearing: on ? map.getBearing() : 0, duration: reduced() ? 0 : 280 });
     },
     overview() {
@@ -444,6 +406,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       if (gone) return;
       gone = true;
       unsubscribeMotion();
+      clearTimeout(canopyTimer);
       hideAvatar();
       for (const marker of heartButtons.values()) marker.remove();
       heartButtons.clear();

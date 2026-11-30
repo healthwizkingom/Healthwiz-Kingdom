@@ -153,7 +153,18 @@ html.hw-q-performance .stm .hrt{animation:none} /* Performance mode: the hearts 
 }
 
 .world-stairs .world-full { right:auto; left:max(10px,env(safe-area-inset-left)); }
-.world-stairs .cmpmap { background:radial-gradient(ellipse at center,#263653,#11192f 75%); }
+.world-stairs .cmpmap {
+  background:radial-gradient(ellipse at 24% 28%,#222d58 0%,transparent 53%),
+    radial-gradient(ellipse at 82% 72%,#173744 0%,transparent 50%),#080e21;
+}
+.world-stairs .world-stars { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.world-stairs .maplibregl-ctrl-group {
+  background:#18233c; box-shadow:0 0 0 1px #a6c2c7,0 3px 12px #101a4b55;
+}
+.world-stairs .maplibregl-ctrl-group button + button { border-color:#8195a761; }
+.world-stairs .maplibregl-ctrl-group button:not(:disabled):hover { background:#344561; }
+.world-stairs .maplibregl-ctrl-group .maplibregl-ctrl-icon { filter:invert(1) sepia(.13); }
+.world-stairs .maplibregl-ctrl-scale { background:#18233ce8; border-color:#d4e2e0; color:#fff5de; }
 .world-stairs #world-grid-status {
   position:absolute; left:10px; bottom:38px; z-index:3; margin:0; padding:5px 8px;
   font:600 12px var(--fn,system-ui); color:#fff; background:#1b2242; border:1px solid #c69df5;

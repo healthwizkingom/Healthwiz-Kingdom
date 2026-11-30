@@ -10,8 +10,8 @@
    Saved health data is in localStorage and never passes through here.
 
    Keep PRECACHE in sync with index.html and assets/: tests/20-pwa.test.mjs fails when a file is missing. */
-// Refresh the installed shell and the lazily loaded Observatory after the heart renderer fix.
-const CACHE = 'hwk-shell-v6-world-hearts', WAIT = 4000;
+// Refresh the installed shell and the lazily loaded Observatory for the World scenery update.
+const CACHE = 'hwk-shell-v6-world-scenery', WAIT = 4000;
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest',
   'js/hw-01-menu-data.js', 'js/v6-schema.js', 'js/hw-02-core.js', 'js/hw-03-part.js', 'js/hw-04-part.js',
@@ -29,6 +29,7 @@ const PRECACHE = [
   'assets/stairs/ST01.webp', 'assets/stairs/ST02.webp', 'assets/stairs/ST03.webp', 'assets/stairs/ST04.webp', 'assets/stairs/ST05.webp', 'assets/stairs/ST06.webp', 'assets/stairs/ST07.webp', 'assets/stairs/ST09.webp', 'assets/stairs/ST10.webp', 'assets/stairs/ST11.webp', 'assets/stairs/ST12.webp', 'assets/stairs/ST13.webp', 'assets/stairs/ST14.webp', 'assets/stairs/ST15.webp', 'assets/stairs/ST17.webp', 'assets/stairs/ST18.webp', 'assets/stairs/ST19.webp', 'assets/stairs/ST21.webp', 'assets/stairs/ST22.webp', 'assets/stairs/ST23.webp', 'assets/stairs/ST24.webp', 'assets/stairs/ST26.webp', 'assets/stairs/ST27.webp', 'assets/stairs/ST28.webp', 'assets/stairs/ST29.webp', 'assets/stairs/ST30.webp', 'assets/stairs/ST33.webp', 'assets/stairs/ST34.webp', 'assets/stairs/ST35.webp', 'assets/stairs/ST36.webp',
   'assets/fonts/PressStart2P-Latin.woff2', 'assets/fonts/PixelifySans-Latin.woff2',
   'assets/fonts/OFL-PressStart2P.txt', 'assets/fonts/OFL-PixelifySans.txt',
+  'assets/maps/world-relief.webp',
   'assets/audio/home-theme.mp3',
   'assets/audio/first-light-on-the-lawn.mp3',
   'assets/icons/icon-32.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png',

@@ -89,8 +89,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       go('campus');
       acts.cmpworld();
     });
-    await page.waitForSelector('#world-slot canvas');
-    await page.waitForFunction(() => document.querySelector('#world-slot .maplibregl-canvas'));
+    await page.locator('#world-slot .maplibregl-canvas').waitFor();
     await page.locator('#world-map-menu summary').click();
     await page.getByText('Map controls', { exact:true }).waitFor();
     await page.getByRole('button', { name:'Enter fullscreen' }).click();
@@ -258,6 +257,7 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.evaluate(async () => {
       HWCloud.api = async () => [];
+      HWMotion.set('perf','balanced');
       await import('/observatory/main.js');
       const create = HWObsMap.world;
       HWObsMap.world = async options => window.testWorld = await create(options);
@@ -274,9 +274,20 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     assert.equal(initial.globe, true);
     assert.ok(initial.zoom < 1.65, 'fit the globe to the phone viewport');
     assert.equal(initial.pitch, 0);
+    const scenery = await page.evaluate(() => {
+      const map = window.testWorld.map;
+      return {
+        stars: document.querySelector('#world-slot .world-stars')?.width,
+        landmarks: map.hasImage('world-poi-culture'),
+        relief: map.getLayer('world-relief')?.type,
+        trees: map.getLayer('world-trees')?.type
+      };
+    });
+    assert.deepEqual(scenery, { stars:800, landmarks:true, relief:'hillshade', trees:'fill-extrusion' });
     await page.getByText('Zoom in to find staircase stops in this area.').waitFor();
     await page.getByRole('button', { name:'2D view' }).click();
     assert.equal((await view()).mode, 'mercator');
+    assert.equal(await page.evaluate(() => window.testWorld.map.getLayoutProperty('world-trees','visibility')), 'none');
     await page.getByRole('button', { name:'3D view' }).click();
     assert.equal((await view()).mode, 'globe');
     await page.locator('#world-map-menu summary').click();
@@ -309,7 +320,7 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     assert.ok(reqs.some(url => url.startsWith('https://tile.openstreetmap.org/')), 'fall back when vector tiles are unavailable');
 
     await page.waitForFunction(async () => {
-      const assets = ['observatory/world.js','observatory/observatory.css','vendor/maplibre-gl/maplibre-gl.js'];
+      const assets = ['observatory/world.js','observatory/world-scenery.js','observatory/observatory.css','vendor/maplibre-gl/maplibre-gl.js'];
       return (await Promise.all(assets.map(path => caches.match(new URL(path, location.href))))).every(Boolean);
     });
     await ctx.setOffline(true);
@@ -317,7 +328,7 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     await page.waitForSelector('.wl');
     await page.waitForSelector('#v6net');
     await page.evaluate(() => { go('campus'); acts.cmpworld(); });
-    await page.locator('#world-slot canvas').waitFor();
+    await page.locator('#world-slot .maplibregl-canvas').waitFor();
     await page.getByRole('button', { name:'2D view', exact:true }).click();
     assert.equal(await page.getByRole('button', { name:'2D view', exact:true }).getAttribute('aria-pressed'), 'true');
     await page.locator('#world-map-menu summary').click();
@@ -333,6 +344,23 @@ test('viewport bounds follow the antimeridian and skip broad views', async () =>
   const bounds = (w,s,e,n) => ({ getWest:()=>w, getSouth:()=>s, getEast:()=>e, getNorth:()=>n });
   assert.deepEqual(viewport(bounds(179,2,181,3)), { w:179, s:2, e:-179, n:3 });
   assert.equal(viewport(bounds(-90,-20,90,30)), null);
+});
+
+test('World canopies stay within visible woodland and leave polygon holes clear', async () => {
+  const { worldCanopies } = await import('../observatory/world-scenery.js');
+  const box = (w,s,e,n) => [[w,s],[e,s],[e,n],[w,n],[w,s]];
+  const wood = { geometry:{ type:'Polygon', coordinates:[box(0,0,0.008,0.008),box(0.003,0.003,0.005,0.005)] } };
+  const center = { lng:0.004,lat:0.004 };
+  const bounds = { getWest:()=>0.001,getSouth:()=>0.001,getEast:()=>0.007,getNorth:()=>0.007 };
+  const canopies = worldCanopies([wood],center,bounds);
+  assert.equal(canopies.features.length, 180 * 3, 'woodland scenery has a fixed rendering budget');
+  assert.deepEqual(worldCanopies([wood,wood],center,bounds),canopies,'overlapping tile fragments do not duplicate trees');
+  for (const { geometry } of canopies.features.filter(f => f.properties.base === 0)) {
+    const corners = geometry.coordinates[0].slice(0,-1);
+    const [x,y] = [0,1].map(i => corners.reduce((sum,point) => sum + point[i],0) / corners.length);
+    assert.ok(x >= 0.001 && x <= 0.007 && y >= 0.001 && y <= 0.007);
+    assert.ok(x < 0.003 || x > 0.005 || y < 0.003 || y > 0.005);
+  }
 });
 
 test('explicit Performance quality keeps campus markers and generated scenery', async () => {

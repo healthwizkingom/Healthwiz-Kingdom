@@ -69,8 +69,12 @@ They require network access and follow the [OSM tile usage policy](https://opera
 The world view does not prefetch or precache third-party tiles.
 
 World stairs uses Mapterhorn elevation tiles in 3D from zoom 9, and OpenFreeMap
-building and label data for buildings, places, streets and landmarks. Coverage and
-building heights depend on the map data. Choosing **2D view**, or losing access to
+building and label data for buildings, places, streets and landmarks. The globe has a starfield and an atmospheric rim.
+Its bundled overview tile uses the public-domain [Natural Earth II shaded relief](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-natural-earth-2/),
+resampled to a 384-pixel Web Mercator tile and drawn below the vector labels at low zoom.
+Regional views show hillshade. Street view adds height-tinted buildings, landmark symbols and decorative tree canopies inside mapped parks and woods.
+Canopies are illustrative and their positions do not show surveyed trees. Performance mode skips hillshade and the canopies.
+Coverage and building heights depend on the map data. Choosing **2D view**, or losing access to
 the elevation tiles, keeps the base map usable without relief. These sources are
 credited on the map. Tapping an individual heart opens the KMKU stop panel and its
 climb action. **Use my location** places the character chosen by the existing

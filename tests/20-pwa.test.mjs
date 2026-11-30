@@ -12,7 +12,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', css: 'text/css' };
 const cacheName = read('sw.js').match(/const CACHE = '([^']+)'/)[1];
-const previousCache = 'hwk-shell-v6-world-map';
+const previousCache = 'hwk-shell-v6-world-hearts';
 let server, base, servePreviousWorker = false;
 before(async () => {
   server = http.createServer((req, res) => {
