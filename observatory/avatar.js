@@ -96,7 +96,7 @@ export function createAvatarLayer(opts) {
         run();
       }
     },
-    render(gl, matrix) {
+    render(gl, { modelViewProjectionMatrix }) {
       if (!root || !visible || !pos) return;
       const z = map.getZoom(), mpp = 40075016.686 * Math.cos(pos.lat * D) / (512 * Math.pow(2, z));
       const k = Math.max(1, TARGET_PX * mpp / HEIGHT_M); // never smaller than life size
@@ -105,7 +105,7 @@ export function createAvatarLayer(opts) {
       // glTF is y-up (x east, z south); the map is z-up mercator (y south). The model faces +z: turn it to the heading.
       const model = new THREE.Matrix4().makeTranslation(mc.x, mc.y, mc.z).scale(new THREE.Vector3(s, -s, s))
         .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)).multiply(new THREE.Matrix4().makeRotationY(Math.PI - heading * D));
-      camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix).multiply(model);
+      camera.projectionMatrix = new THREE.Matrix4().fromArray(modelViewProjectionMatrix).multiply(model);
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.clearDepth(); // always drawn over the buildings, like a game avatar: he must never vanish behind a roof

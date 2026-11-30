@@ -149,9 +149,9 @@ export function createModelLayer(opts) {
         if (opts.propsUrl) loadProps();
       }, undefined, e => opts.onError && opts.onError(e));
     },
-    render(gl, matrix) {
+    render(gl, { modelViewProjectionMatrix }) {
       if (!root) return;
-      camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix).multiply(model);
+      camera.projectionMatrix = new THREE.Matrix4().fromArray(modelViewProjectionMatrix).multiply(model);
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); // the map canvas may have been resized
       renderer.render(scene, camera);

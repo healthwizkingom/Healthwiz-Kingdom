@@ -138,7 +138,7 @@ js/v6-safety.js            an error card instead of a blank screen
 js/v6-guard.js             link guard: outside links get rel="noopener noreferrer"; javascript:/vbscript:/data:text/html links never run
 js/v6-lock.js              optional Privacy Lock: PIN screen lock (salted PBKDF2 hash, wrong-PIN slowdown, auto-lock) with a Settings card
 observatory/               the Observatory's map, ES modules loaded only on the campus page over http(s) with WebGL: MapLibre map from the OSM data, both modes, illustrative terrain (from prototypes/campus-observatory)
-vendor/maplibre-gl/        MapLibre GL JS 4.7.1 (BSD-3-Clause), pinned copy; loaded only by the map; budget in tests/73-observatory-budget
+vendor/maplibre-gl/        MapLibre GL JS 5.6.2 (BSD-3-Clause), pinned copy; loaded only by the map; budget in tests/73-observatory-budget
 vendor/three/              Three.js r169 (MIT) and the 3D preview's add-ons, copied by tools/vendor-three.mjs (bare 'three' imports made relative)
 assets/models/stairs/      the Blender staircase models for the 3D preview (from the prototype; demonstration shapes, F21 step sizes)
 assets/models/avatars/     the map avatars: Tom, the anime school boy and girl (CC BY 4.0, suzuart): sources, licences and changes in CREDITS.md
@@ -177,7 +177,7 @@ The scripts are classic `<script>` tags that share one global scope, so keep the
 
 ## Campus Health Observatory (map)
 
-**Explore world stairs** opens a flat MapLibre view with shared community stops and local workout logging. Use **Return to KMKU** for the full campus scene. See the [global stairs compatibility checklist and setup](docs/GLOBAL_STAIRS_COMPATIBILITY.md) for moderation, tile terms, and availability.
+**Explore world stairs** opens a globe that transitions to a street map as you zoom in, with shared community stops and local workout logging. Use **Return to KMKU** for the full campus scene. See the [global stairs compatibility checklist and setup](docs/GLOBAL_STAIRS_COMPATIBILITY.md) for moderation, tile terms, and availability.
 
 **Stairs is a section of this page.** Where the file list above says "the Stairs page", it means the collapsible "Stairs" section under the Observatory (`js/v6-campus-stairs.js`). The Health Hall card "Stairs" opens this page with the section open; the Campus door shows it collapsed. The routes `stair` and `pulse` and the address `#stairs` open it too. The data is unchanged: the same `stair` and `pulse` entries and the same storage keys.
 

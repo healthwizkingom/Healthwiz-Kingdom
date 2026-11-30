@@ -11,7 +11,9 @@ import { getBrowser, closeBrowser, openApp, go, RETURNING } from './helpers.mjs'
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', css: 'text/css' };
-let server, base;
+const cacheName = read('sw.js').match(/const CACHE = '([^']+)'/)[1];
+const previousCache = 'hwk-shell-v6';
+let server, base, servePreviousWorker = false;
 before(async () => {
   server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -19,6 +21,10 @@ before(async () => {
     const f = path.join(root, path.normalize(p));
     if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('not found'); }
     res.writeHead(200, { 'Content-Type': MIME[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    if (p === '/sw.js' && servePreviousWorker) return res.end(read('sw.js').replace(cacheName, previousCache));
+    if (p === '/js/v6-world-stairs.js' && servePreviousWorker) {
+      return res.end(read('js/v6-world-stairs.js').replace('world-toolbar', 'world-toolbar-legacy'));
+    }
     fs.createReadStream(f).pipe(res);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -92,7 +98,7 @@ test('served over http://localhost: installable links, offline copy, works with 
   assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 1);
   await page.waitForFunction(() => HWPwa.status().sw === 'ready', null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => HWEvents.recent('app:offline-ready').at(-1).first), true);
-  const cached = await page.evaluate(async () => (await (await caches.open('hwk-shell-v6')).keys()).length);
+  const cached = await page.evaluate(async name => (await (await caches.open(name)).keys()).length, cacheName);
   assert.ok(cached >= 50, 'whole shell cached: ' + cached);
   await page.reload();
   await page.waitForSelector('.wl');
@@ -127,6 +133,45 @@ test('served over http://localhost: installable links, offline copy, works with 
   await page.waitForSelector('#v6net', { state: 'detached' });
   assert.deepEqual(errors.filter(e => !/net::ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)), []);
   await ctx.close();
+});
+
+test('an existing service worker updates the offline shell and keeps saved logs', async () => {
+  servePreviousWorker = true;
+  let ctx;
+  try {
+    const app = await served({ width:390, height:844 });
+    ctx = app.ctx;
+    const { page } = app;
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const cachedBefore = await page.evaluate(async name => {
+      const cached = await (await caches.open(name)).match(new URL('js/v6-world-stairs.js', location.href));
+      return cached?.text();
+    }, previousCache);
+    assert.match(cachedBefore, /world-toolbar-legacy/);
+    await go(page, 'water');
+    await page.click('[data-a="wa"][data-v="250"]');
+
+    servePreviousWorker = false;
+    await page.evaluate(async () => {
+      const changed = new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {once:true}));
+      await (await navigator.serviceWorker.ready).update();
+      await changed;
+    });
+    const names = await page.evaluate(() => caches.keys());
+    assert.ok(names.includes(cacheName));
+
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('.wl');
+    await page.waitForSelector('#v6net');
+    const cachedControls = await page.evaluate(() => fetch('js/v6-world-stairs.js').then(response => response.text()));
+    assert.match(cachedControls, /world-toolbar/);
+    assert.doesNotMatch(cachedControls, /world-toolbar-legacy/);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('healthwiz')).e.at(-1).v), 250);
+  } finally {
+    servePreviousWorker = false;
+    if (ctx) await ctx.close();
+  }
 });
 
 test('install button appears with the browser prompt, and the prompt is used once', async () => {

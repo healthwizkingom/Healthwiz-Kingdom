@@ -73,9 +73,9 @@ export function createTreeLayer(opts) {
         opts.onReady && opts.onReady();
       }, undefined, e => opts.onError && opts.onError(e));
     },
-    render(gl, matrix) {
+    render(gl, { modelViewProjectionMatrix }) {
       if (!loaded) return;
-      camera.projectionMatrix.fromArray(matrix).multiply(model);
+      camera.projectionMatrix.fromArray(modelViewProjectionMatrix).multiply(model);
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.render(scene, camera);

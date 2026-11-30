@@ -194,7 +194,7 @@ export function createStopLayer(opts) {
         opts.onReady && opts.onReady();
       }, undefined, e => opts.onError && opts.onError(e));
     },
-    render(gl, matrix) {
+    render(gl, { modelViewProjectionMatrix }) {
       if (!loaded || !list.length || !built) return;
       const now = performance.now();
       if (timer && lastRender && U.hold == null) { // the animation's own cadence: frames slower than SLOW, over about two seconds, and it stops
@@ -203,7 +203,7 @@ export function createStopLayer(opts) {
       }
       lastRender = now;
       U.uTime.value = U.hold != null ? U.hold : (now - t0) / 1000;
-      camera.projectionMatrix.fromArray(matrix).multiply(model);
+      camera.projectionMatrix.fromArray(modelViewProjectionMatrix).multiply(model);
       const z = map.getZoom(), lat = map.getCenter().lat, mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, z));
       const t = U.uTime.value, mov = opts.motion(), face = -map.getBearing() * Math.PI / 180;
       // the halos face the camera: from the target, the camera is up by the pitch and back against the bearing

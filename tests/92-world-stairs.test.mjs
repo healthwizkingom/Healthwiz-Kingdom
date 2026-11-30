@@ -51,7 +51,7 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
 }
 test('390px World view loads, saves, submits, handles failure and returns to KMKU', async () => {
   const calls = [];
-  let photo;
+  let photo, onPanRequest, finishPanRequest;
   const id = 'c36f047b-6668-455d-803d-78ef91739701';
   const { page, ctx, reqs, errors } = await openHttp({
     viewport: { width:390, height:844 },
@@ -62,20 +62,30 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       await page.route('https://tiles.mapterhorn.com/**', r => r.abort());
       // Campus WebGL is covered separately. Exercise the campus fallback on return.
       await page.route('**/data/campus-osm.geojson', route => route.abort());
-      await page.exposeFunction('stairRequest', (path, options) => {
+      await page.exposeFunction('stairRequest', async (path, options) => {
         calls.push({ path, ...options });
         if (path.endsWith('_photo')) return photo;
         if (!path.endsWith('_visible')) return id;
         if (options.body.w < 0) throw new Error('offline');
+        if (onPanRequest) {
+          await new Promise(resolve => {
+            finishPanRequest = resolve;
+            onPanRequest();
+            onPanRequest = null;
+          });
+        }
         return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, intensity:'VIGOROUS', lat:35, lng:139 }];
       });
     }
   });
   page.setDefaultTimeout(15000);
   try {
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       HWCloud.api = window.stairRequest;
       HWCloud.who = () => 'test-user';
+      await import('/observatory/main.js');
+      const create = HWObsMap.world;
+      HWObsMap.world = async options => window.testWorld = await create(options);
       go('campus');
       acts.cmpworld();
     });
@@ -111,6 +121,27 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       return canvas.toDataURL('image/jpeg').split(',')[1];
     });
     const marker = page.getByRole('button', { name:'Open stop: Public park steps' });
+    await marker.evaluate(el => {
+      window.originalHeart = el;
+      window.originalHeartModel = window.testWorld.map.getLayer('stops3d').implementation.debug.list[0];
+    });
+    assert.ok(await page.evaluate(() => window.originalHeartModel?.g.visible), 'the heart model is drawn before panning');
+    const panRequested = new Promise(resolve => { onPanRequest = resolve; });
+    await page.evaluate(() => window.testWorld.map.panBy([20,0], { duration:0 }));
+    await page.getByText('Looking for shared staircases…').waitFor();
+    await panRequested;
+    await page.evaluate(() => new Promise(resolve => {
+      const map = window.testWorld.map;
+      map.once('render', () => resolve());
+      map.triggerRepaint();
+    }));
+    assert.ok(await marker.evaluate(el => el === window.originalHeart), 'the same heart stays on screen while panning loads stops');
+    assert.ok(await page.evaluate(() =>
+      window.testWorld.map.getLayer('stops3d').implementation.debug.list.includes(window.originalHeartModel) &&
+      window.originalHeartModel.g.visible), 'the 3D layer keeps drawing the same model while the request is pending');
+    finishPanRequest();
+    await page.getByText('1 shared stops in view.', { exact:true }).waitFor();
+    assert.ok(await marker.evaluate(el => el === window.originalHeart), 'receiving the same stop keeps its heart in place');
     assert.deepEqual(await marker.evaluate(el => {
       const style = getComputedStyle(el);
       return [style.backgroundImage,style.backgroundColor,style.boxShadow];
@@ -163,14 +194,101 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.getByRole('button', { name:'Use my location' }).click();
     await page.waitForSelector('#world-slot .world-avatar-ready', { timeout:30000 });
     assert.ok(reqs.some(url => /assets\/models\/avatars\/[^/]+[.]glb$/.test(url)));
+    await page.locator('#world-map-menu summary').click();
     await page.getByRole('button', { name:'Hide character' }).click();
     await page.locator('#world-slot .world-avatar-ready').waitFor({ state:'hidden' });
+    await page.locator('#world-map-menu summary').click();
     await page.getByRole('button', { name:'Return to KMKU' }).click();
     await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
     assert.equal(await page.evaluate(() => HWCampusData.record('ST14').id), 'ST14');
     assert.equal(await page.evaluate(() => HWStairs.all().at(-1).sid), 'shared:' + id);
     const savedEntries = await page.evaluate(() => JSON.parse(localStorage.getItem('healthwiz')).e);
     assert.equal(savedEntries.filter(entry => entry.m?.sid === 'shared:' + id).length, 2);
+    assert.deepEqual(errors.filter(e => e.startsWith('pageerror:')), []);
+  } finally { finishPanRequest?.(); await ctx.close(); }
+});
+
+test('390px World map fits the globe, unfolds at street zoom, and selects tiles', async () => {
+  const { page, ctx, reqs, errors } = await openHttp({
+    viewport: { width:390, height:844 },
+    ctxOpt: { serviceWorkers:'allow' },
+    route: async page => {
+      await page.route('https://tile.openstreetmap.org/**', r => r.abort());
+      await page.route('https://tiles.openfreemap.org/**', r => r.abort());
+      await page.route('https://tiles.mapterhorn.com/**', r => r.abort());
+      await page.route('**/data/campus-osm.geojson', r => r.abort());
+    }
+  });
+  try {
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.evaluate(async () => {
+      HWCloud.api = async () => [];
+      await import('/observatory/main.js');
+      const create = HWObsMap.world;
+      HWObsMap.world = async options => window.testWorld = await create(options);
+      go('campus');
+      acts.cmpworld();
+    });
+    await page.waitForFunction(() => window.testWorld?.map.getLayer('world-grid-line'));
+    const view = () => page.evaluate(() => {
+      const map = window.testWorld.map;
+      return { mode:map.getProjection().type, globe:map.transform.isGlobeRendering, zoom:map.getZoom(), pitch:map.getPitch() };
+    });
+    const initial = await view();
+    assert.equal(initial.mode, 'globe');
+    assert.equal(initial.globe, true);
+    assert.ok(initial.zoom < 1.65, 'fit the globe to the phone viewport');
+    assert.equal(initial.pitch, 0);
+    await page.getByText('Zoom in to find staircase stops in this area.').waitFor();
+    await page.getByRole('button', { name:'2D view' }).click();
+    assert.equal((await view()).mode, 'mercator');
+    await page.getByRole('button', { name:'3D view' }).click();
+    assert.equal((await view()).mode, 'globe');
+    await page.locator('#world-map-menu summary').click();
+    await page.getByRole('button', { name:'Tile grid' }).click();
+    await page.locator('#world-map-menu summary').click();
+    assert.match(await page.locator('#world-grid-status').textContent(), /Zoom in/);
+
+    await page.getByText('Go to coordinates', { exact:true }).click();
+    const form = page.locator('#world-jump');
+    await form.locator('[name=lat]').fill('35');
+    await form.locator('[name=lng]').fill('139');
+    await form.getByRole('button').click();
+    await page.waitForFunction(() => {
+      const map = window.testWorld.map;
+      return map.getZoom() >= 14 && map.getPitch() > 45 && !map.transform.isGlobeRendering;
+    });
+    assert.match(await page.locator('#world-grid-status').textContent(), /Tap a tile/);
+    const clickTile = () => page.locator('#world-slot .maplibregl-canvas').click({ position:{ x:70, y:170 } });
+    await clickTile();
+    assert.match(await page.locator('#world-grid-status').textContent(), /^Tile 15\/\d+\/\d+$/);
+    await clickTile();
+    assert.match(await page.locator('#world-grid-status').textContent(), /Tap a tile/);
+
+    await page.getByRole('button', { name:'World overview' }).click();
+    const overview = await view();
+    assert.equal(overview.mode, 'globe');
+    assert.ok(Math.abs(overview.zoom - initial.zoom) < 0.01, 'restore the fitted globe zoom');
+    assert.equal(overview.pitch, 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(reqs.some(url => url.startsWith('https://tile.openstreetmap.org/')), 'fall back when vector tiles are unavailable');
+
+    await page.waitForFunction(async () => {
+      const assets = ['observatory/world.js','observatory/observatory.css','vendor/maplibre-gl/maplibre-gl.js'];
+      return (await Promise.all(assets.map(path => caches.match(new URL(path, location.href))))).every(Boolean);
+    });
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.waitForSelector('.wl');
+    await page.waitForSelector('#v6net');
+    await page.evaluate(() => { go('campus'); acts.cmpworld(); });
+    await page.locator('#world-slot canvas').waitFor();
+    await page.getByRole('button', { name:'2D view', exact:true }).click();
+    assert.equal(await page.getByRole('button', { name:'2D view', exact:true }).getAttribute('aria-pressed'), 'true');
+    await page.locator('#world-map-menu summary').click();
+    const grid = page.getByRole('button', { name:'Tile grid', exact:true });
+    await grid.click();
+    assert.equal(await grid.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(errors.filter(e => e.startsWith('pageerror:')), []);
   } finally { await ctx.close(); }
 });

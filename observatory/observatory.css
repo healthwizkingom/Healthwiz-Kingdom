@@ -153,8 +153,17 @@ html.hw-q-performance .stm .hrt{animation:none} /* Performance mode: the hearts 
 }
 
 .world-stairs .world-full { right:auto; left:max(10px,env(safe-area-inset-left)); }
+.world-stairs .cmpmap { background:radial-gradient(ellipse at center,#263653,#11192f 75%); }
+.world-stairs #world-grid-status {
+  position:absolute; left:10px; bottom:38px; z-index:3; margin:0; padding:5px 8px;
+  font:600 12px var(--fn,system-ui); color:#fff; background:#1b2242; border:1px solid #c69df5;
+  pointer-events:none;
+}
+.world-stairs #world-grid-status:empty { display:none; }
 html .cmpcard .stm,
 html .cmpcard .stm:is(:hover,:active,:focus-visible) { background:none; box-shadow:none; filter:none; backdrop-filter:none; }
+/* The renderer positions the button itself. Only its opacity may transition. */
+.cmpcard :is(.stm,.clu).maplibregl-marker { transition-property:opacity !important; }
 html .world-stairs .world-heart-button,
 html .world-stairs .world-heart-button:is(:hover,:active,:focus-visible) {
   width:54px; height:66px; padding:0; margin:0; border:0; background:none;
@@ -165,6 +174,16 @@ html .world-stairs .world-heart-button:is(:hover,:active,:focus-visible) {
 .world-map-menu summary { list-style:none; cursor:pointer; }
 .world-map-menu summary::-webkit-details-marker { display:none; }
 .world-menu-panel { position:absolute; z-index:8; inset:auto 12px 88px; margin:auto; max-width:430px;
-  max-height:calc(100% - 105px); overflow:auto; padding:14px; border:1px solid #f6c94f; border-radius:16px;
-  background:#1b2242; color:#fff; box-shadow:0 6px 24px #0008; }
-.world-menu-panel p { margin-bottom:0; }
+  max-height:calc(100% - 105px); overflow:auto; overscroll-behavior:contain; padding:12px; border:1px solid #aad5bc; border-radius:14px;
+  background:linear-gradient(#ecfaf0,#c4ecd2); color:#22424a; box-shadow:0 6px 24px rgba(20,60,50,.25); }
+.world-menu-panel > strong { display:block; font:700 16px var(--font); }
+.world-menu-panel .hudgrid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.world-menu-panel .hudl { font-size:12px; letter-spacing:0; color:#2d5a5f; }
+.world-menu-panel .hudi:focus-visible { outline:2px solid #22424a; outline-offset:2px; }
+.world-key { list-style:none; display:flex; flex-wrap:wrap; justify-content:center; gap:6px 12px;
+  margin:12px 0 0; padding:10px 0 0; border-top:1px solid #aad5bc; font:600 12px var(--font); }
+.world-key li { display:flex; align-items:center; gap:4px; }
+.world-key .cmplg { margin:0; width:9px; height:9px; background:#9869cf; }
+.world-key .m1 { background:#2f9a5f; }
+.world-key .m2 { background:#c98a0b; }
+.world-key .m3 { background:#cc3f35; }

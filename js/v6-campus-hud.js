@@ -22,10 +22,13 @@ const reduced=()=>typeof HWUI!=='undefined'&&HWUI.reduced();
 
 /* ---------- the HealthWiz button and its menu ---------- */
 const WAVE='<svg viewBox="0 0 24 24" aria-hidden="true" class="cmpsv2"><circle cx="12" cy="12" r="2.5"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9"/><path d="M4.6 4.6a10.5 10.5 0 0 0 0 14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8"/></svg>';
+function actionGrid(items){
+  return '<ul class="hudgrid">'+items.map(([a,l,t,i,x])=>'<li><span class="hudl" aria-hidden="true">'+l+'</span><button type="button" class="hudi" data-a="'+a+'" aria-label="'+t+'" title="'+t+'"'+(x||'')+'>'+i+'</button></li>').join('')+'</ul>';
+}
 function menuHtml(o,still){
   return '<div class="hudmenu'+(still?' still':'')+'" id="hudmenu" role="dialog" aria-modal="false" aria-label="HealthWiz map menu"><div class="hudscr">'
     +'<div class="hudfind">'+o.find+'</div>'
-    +'<ul class="hudgrid">'+o.items.map(([a,l,t,i,x])=>'<li><span class="hudl" aria-hidden="true">'+l+'</span><button type="button" class="hudi" data-a="'+a+'" aria-label="'+t+'" title="'+t+'"'+(x||'')+'>'+i+'</button></li>').join('')+'</ul></div>'
+    +actionGrid(o.items)+'</div>'
     +'<button type="button" class="hudx" data-a="hudmenu" aria-label="Close the menu">×</button></div>'}
 const legHtml=l=>'<div class="hudleg" id="hudleg" role="dialog" aria-modal="false" aria-labelledby="hudleg-t"><b id="hudleg-t">Legend</b><div class="cmpleg">'+l+'</div><button type="button" class="cmpsx" data-a="hudleg" aria-label="Close the legend">×</button></div>';
 /** The menu and the Legend open and close in place: a page redraw for each made the map lag. */
@@ -166,4 +169,4 @@ html.hw-rm .hudmenu,html.hw-rm .hudsheet,html.hw-still .hudmenu,html.hw-still .h
 .cmpstage .cmppill,.cmpstage .cmpav{top:58px}.cmpstage .cmpmebar{bottom:96px}
 .cmpstage .cmpskyp,.cmpstage .cmplayp{top:58px;right:10px;left:10px;max-width:none}
 `);
-return{html,sheet,setSize,aware,get state(){return{menu,leg,size,aware:aw}}}})();
+return{html,sheet,setSize,aware,actionGrid,get state(){return{menu,leg,size,aware:aw}}}})();

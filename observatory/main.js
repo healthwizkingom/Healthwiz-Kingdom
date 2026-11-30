@@ -1,7 +1,7 @@
 // HealthWiz Kingdom: the Observatory's map module (integration Phase 2). Loaded only when the 'campus' route opens over
 // http(s) with WebGL: js/v6-campus.js adds <script type="module" src="observatory/main.js">, and this file announces
 // itself as window.HWObsMap. The rest of the app never loads or waits for MapLibre.
-//   HWObsMap.create(opts) → Promise<controller> (see ./map.js): loads MapLibre GL JS 4.7.1 (vendor/maplibre-gl, a
+//   HWObsMap.create(opts) → Promise<controller> (see ./map.js): loads MapLibre GL JS 5.6.2 (vendor/maplibre-gl, a
 //   classic script and its stylesheet), the OpenStreetMap export and the illustrative elevation zones (data/), builds
 //   the terrain and the map. Every file is same-origin, so the service worker caches it on first use.
 //   HWObsMap.viewer(opts) → Promise<{viewer, demo}> (integration Phase 3): loads the 3D preview (./viewer3d.js, Three.js

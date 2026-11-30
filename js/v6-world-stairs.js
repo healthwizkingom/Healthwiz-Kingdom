@@ -2,6 +2,7 @@
 const HWWorldStairs = (() => {
   let controller, host, selected, loadGeneration = 0, queryGeneration = 0;
   let results = [], workout = false, message = '', tileMessage = '', locationMessage = '';
+  let view3D = true, gridOn = false, gridMessage = '';
   const cache = new Map();
   const el = id => document.getElementById('world-' + id);
   const rpc = (name, body, auth = true) =>
@@ -56,6 +57,8 @@ const HWWorldStairs = (() => {
     el('status').textContent = message;
     el('tiles').textContent = tileMessage;
     el('location').textContent = locationMessage;
+    el('grid-status').textContent = gridMessage;
+    syncControls();
     const visited = new Set(HWStairs.all().map(session => session.sid));
     const hasVisit = row => visited.has(row.campus ? row.id : 'shared:' + row.id);
     el('results').replaceChildren(...results.map(row => {
@@ -72,8 +75,8 @@ const HWWorldStairs = (() => {
 
   async function browse(bounds) {
     const generation = ++queryGeneration;
-    results = [];
     if (!bounds) {
+      results = [];
       message = 'Zoom in to find staircase stops in this area.';
       paint();
       return;
@@ -81,31 +84,32 @@ const HWWorldStairs = (() => {
     const key = JSON.stringify(bounds);
     const cached = cache.get(key);
     const { w, s, e, n } = bounds;
-    const campus = HWCampusData.records().filter(row => HWCampusData.placed(row) && row.latitude >= s && row.latitude <= n
-      && (w <= e ? row.longitude >= w && row.longitude <= e : row.longitude >= w || row.longitude <= e))
+    const inView = (lng, lat) => lat >= s && lat <= n && (w <= e ? lng >= w && lng <= e : lng >= w || lng <= e);
+    const campus = HWCampusData.records().filter(row => HWCampusData.placed(row) && inView(row.longitude, row.latitude))
       .map(row => ({ id: row.id, name: row.name, lat: row.latitude, lng: row.longitude, campus: true, appCategory: row.appCategory }));
-    if (cached) results = cached.rows;
+    let shared = cached?.rows;
     if (!cached || Date.now() - cached.at > 60000) {
       message = 'Looking for shared staircases…';
+      // Keep hearts in the overlapping part of the view while the next request runs.
+      results = campus.concat((shared ?? results.filter(row => !row.campus && inView(row.lng, row.lat))).slice(0, 200));
       paint();
       try {
-        const rows = await rpc('visible', bounds, false);
+        shared = await rpc('visible', bounds, false);
         if (generation !== queryGeneration) return;
-        results = rows;
-        cache.set(key, { rows, at: Date.now() });
+        cache.set(key, { rows:shared, at: Date.now() });
         if (cache.size > 16) cache.delete(cache.keys().next().value);
       } catch (_) {
         if (generation !== queryGeneration) return;
-        message = results.length ? 'Shared service unavailable. Showing earlier results for this view.' :
+        message = shared?.length ? 'Shared service unavailable. Showing earlier results for this view.' :
           'Shared stops are unavailable. Try again, or return to KMKU for campus stops and your history.';
-        results = campus.concat(results.slice(0, 200));
+        results = campus.concat((shared ?? []).slice(0, 200));
         paint();
         return;
       }
     }
-    message = results.length > 200 ? 'Showing up to 200 stops. Zoom in for more detail.' :
-      results.length ? results.length + ' shared stops in view.' : 'No approved shared stops in this view.';
-    results = campus.concat(results.slice(0, 200));
+    message = shared.length > 200 ? 'Showing up to 200 stops. Zoom in for more detail.' :
+      shared.length ? shared.length + ' shared stops in view.' : 'No approved shared stops in this view.';
+    results = campus.concat(shared.slice(0, 200));
     paint();
   }
 
@@ -230,6 +234,11 @@ const HWWorldStairs = (() => {
       if (generation !== loadGeneration) return;
       const next = await library.world({ container, browse, select: pick, basemap: msg => {
         if (generation === loadGeneration) { tileMessage = msg; result('tiles', msg); }
+      }, gridStatus: msg => {
+        if (generation === loadGeneration && msg !== gridMessage) {
+          gridMessage = msg;
+          result('grid-status', msg);
+        }
       } });
       if (generation !== loadGeneration) { next.destroy(); return; }
       controller = next;
@@ -247,14 +256,53 @@ const HWWorldStairs = (() => {
   }
   const coords = () => coordinate('Latitude','lat',85.05) + coordinate('Longitude','lng',180);
   const status = id => '<p id="world-' + id + '" role="status"></p>';
+  const mapIcons = {
+    globe:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+    grid:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>',
+    locate:'<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
+    character:'<circle cx="12" cy="7" r="3"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>',
+    refresh:'<path d="M20 10a8 8 0 1 0-1.5 7M20 4v6h-6"/>',
+    expand:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+    campus:'<path d="m3 9 9-5 9 5-9 5-9-5Zm4 3v5c3 2 7 2 10 0v-5m4-3v7"/>'
+  };
+  function mapIcon(name) {
+    return '<svg viewBox="0 0 24 24" class="cmpsv2" aria-hidden="true" focusable="false">'+mapIcons[name]+'</svg>';
+  }
+  function viewButton(action, label, pressed) {
+    return '<button type="button" class="cmpmode" data-a="'+action+'" aria-pressed="'+pressed+'">'+label+'</button>';
+  }
+  function worldToolbar() {
+    return '<div class="world-toolbar">'
+      + '<div class="world-quick-actions">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+'</div>'
+      + '<div class="world-view-actions" role="group" aria-label="Map view">'
+      + '<button type="button" class="cmpsb world-overview" data-a="worldoverview">'+mapIcon('globe')+'World overview</button>'
+      + '<div class="cmpmodes world-modes">'+viewButton('world3d','3D view',view3D)+viewButton('world2d','2D view',!view3D)+'</div></div></div>';
+  }
+  function syncControls() {
+    for (const [action, pressed] of [['world3d',view3D], ['world2d',!view3D], ['worldgrid',gridOn]]) {
+      for (const control of document.querySelectorAll('.world-stairs [data-a="' + action + '"]')) {
+        control.setAttribute('aria-pressed', pressed);
+      }
+    }
+  }
   function mapMenu() {
+    const pressed = on => ' aria-pressed="'+on+'"';
+    const controls = [
+      ['worldoverview','World overview','World overview',mapIcon('globe')],
+      ['world3d','3D view','Tilt in 3D','3D',pressed(view3D)],
+      ['world2d','2D view','Flatten to 2D','2D',pressed(!view3D)],
+      ['worldgrid','Tile grid','Tile grid',mapIcon('grid'),pressed(gridOn)],
+      ['worldlocate','Nearby stairs','Find nearby stairs',mapIcon('locate')],
+      ['worldhideavatar','Hide character','Hide character',mapIcon('character')],
+      ['worldrefresh','Refresh stops','Refresh map stops',mapIcon('refresh')],
+      ['worldfull','Fullscreen',full?'Exit fullscreen':'Enter fullscreen',mapIcon('expand')],
+      ['cmpkmku','KMKU campus','Open KMKU campus',mapIcon('campus')]
+    ];
     return '<details class="world-map-menu" id="world-map-menu">'
       + '<summary class="hudbtn" aria-label="HealthWiz map menu"><img src="assets/icons/icon-192.png" alt="" width="56" height="56"></summary>'
-      + '<div class="world-menu-panel"><strong>Map controls</strong>'
-      + '<div class="row">'+button('worldlocate','Find nearby stairs')+button('worldhideavatar','Hide my character')
-      + button('world3d','Tilt in 3D')+button('world2d','Flatten to 2D')+button('worldrefresh','Refresh map stops')
-      + button('worldfull',full?'Exit fullscreen':'Enter fullscreen')+button('cmpkmku','Open KMKU campus')+'</div>'
-      + '<p>Mild: green · Moderate: gold · Vigorous: red · Unrated: purple</p></div></details>';
+      + '<div class="world-menu-panel" role="group" aria-label="Map controls"><strong>Map controls</strong>'
+      + HWCampusHud.actionGrid(controls)
+      + '<ul class="world-key" aria-label="Stair intensity"><li><i class="cmplg m1"></i>Mild</li><li><i class="cmplg m2"></i>Moderate</li><li><i class="cmplg m3"></i>Vigorous</li><li><i class="cmplg"></i>Unrated</li></ul></div></details>';
   }
   function html() {
     const stop = selected;
@@ -266,9 +314,9 @@ const HWWorldStairs = (() => {
       + '<div class="row">'+button('worldcasual','Log a climb')+button('worldworkout','Log a workout')+'</div>'
       + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true })
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>' : '';
-    return '<div class="card cmpcard world-stairs"><div class="row">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+button('worldhideavatar','Hide character')+button('worldrefresh','Refresh stops')+button('world3d','3D view')+button('world2d','2D view')+'</div>'
-      + '<p>Drag or zoom to explore. 3D buildings appear when you zoom in; their heights depend on available map data. Heart colors show intensity: green is mild, gold is moderate, red is vigorous, and purple is unrated.</p>'
-      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+mapMenu()+HWCampusStop.html(true)+'</div>'
+    return '<div class="card cmpcard world-stairs">'+worldToolbar()
+      + '<p>Drag the globe or zoom in to find staircases. Terrain and buildings appear in 3D where map data is available.</p>'
+      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+mapMenu()+HWCampusStop.html(true)+'</div>'
       + status('location')+status('tiles')+status('status')
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
       + '<div class="row" id="world-results" role="group" aria-label="Staircases in view"></div>'+details
@@ -293,8 +341,24 @@ const HWWorldStairs = (() => {
       f.elements.lat.value = c.lat.toFixed(6);
     }
   };
-  acts.world3d = () => controller?.set3D(true);
-  acts.world2d = () => controller?.set3D(false);
+  function setView(on) {
+    if (!controller) return;
+    view3D = on;
+    controller.set3D(on);
+    syncControls();
+  }
+  acts.world3d = () => setView(true);
+  acts.world2d = () => setView(false);
+  acts.worldoverview = () => {
+    setView(true);
+    controller?.overview();
+  };
+  acts.worldgrid = () => {
+    if (!controller) return;
+    gridOn = !gridOn;
+    controller.setGrid(gridOn);
+    syncControls();
+  };
   acts.worldlocate = locate;
   acts.worldhideavatar = () => {
     ++locationRequest;
@@ -316,6 +380,9 @@ const HWWorldStairs = (() => {
     controller = host = selected = null;
     results = [];
     message = tileMessage = locationMessage = '';
+    view3D = true;
+    gridOn = false;
+    gridMessage = '';
     workout = false;
     cache.clear();
   } };

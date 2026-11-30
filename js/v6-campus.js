@@ -3,7 +3,7 @@
    (prototypes/campus-observatory): OpenStreetMap data, Realistic and Fantasy modes, the illustrative terrain, markers
    with clustering, search, filters, the list and the details in three groups.
    * This classic script is the page: state, list, details, links, and the fallback. The map itself is an ES module
-     (observatory/main.js + observatory/map.js, MapLibre GL JS 4.7.1 in vendor/), loaded only when the page opens over
+     (observatory/main.js + observatory/map.js, MapLibre GL JS 5.6.2 in vendor/), loaded only when the page opens over
      http(s) with WebGL. From file://, as the single-file build, or without WebGL, the page says why and the list and
      details work the same, with no request for anything.
    * Records: js/v6-campus-data.js (STAIRS + the F21 step sizes + data/stair-survey.json). Staircases that share a stored

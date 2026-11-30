@@ -58,13 +58,15 @@ stop is hidden and does not block a later corrected submission. The duplicate ra
 12 metres, which can also flag distinct nearby stairs. The campus duplicate warning
 uses the local KMKU records. Data submitted directly through the RPC still needs moderator review.
 
-The world basemap uses standard OpenStreetMap raster tiles with on-map attribution and
-normal browser caching. It requires network access and has no guaranteed availability.
-Use this endpoint only within the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
-Before operating at scale, replace the source URL and attribution in `observatory/world.js`
-with a tile service suitable for the expected traffic and update the image and connection
-origins in `index.html` and the hosting CSP, if any. The world view does not prefetch
-or precache third-party tiles.
+The world basemap uses OpenFreeMap vector tiles with on-map attribution. The map
+starts on a globe and transitions to a flat projection on zoom. **2D view** stays
+flat at all zoom levels. **World overview** returns to the globe, and the optional
+**Tile grid** in the map menu shows selectable zoom-15 tile boundaries at street zoom.
+The grid is drawn locally and uses the same coordinates as the map.
+
+Standard OpenStreetMap raster tiles are requested if the vector source fails.
+They require network access and follow the [OSM tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+The world view does not prefetch or precache third-party tiles.
 
 World stairs uses Mapterhorn elevation tiles in 3D from zoom 9, and OpenFreeMap
 building and label data for buildings, places, streets and landmarks. Coverage and
@@ -96,8 +98,8 @@ models ran 30 updates with the same visible campus staircase keys. The baseline
 recreated 210 cluster buttons and took 139.7 ms of synchronous JavaScript in that
 sample. The updated filter recreated zero buttons and took 0.3 ms. This isolates
 repeated filter work and does not measure panning frame rate or 3D rendering on a phone.
-The World view caps rendering at one device pixel per CSS pixel and avoids campus
-terrain, models and animated effects.
+The World view caps rendering at 1.5 device pixels per CSS pixel, or one in
+Performance mode. It loads its own terrain and keeps campus scenery in the campus view.
 
 For KMKU on slower devices, select **Performance** under **Settings → Animation &
 Performance → Visual Quality**. This uses the existing drawn heart stops, generated

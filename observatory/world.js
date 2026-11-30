@@ -1,6 +1,10 @@
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const colours = { 1:'#7ee07c', 2:'#f6c94f', 3:'#ff7b6e', 4:'#c69df5' };
 const category = row => ({ MILD:1, MODERATE:2, VIGOROUS:3 }[row.appCategory || row.intensity] || 4);
+const overviewZoom = 1.65;
+const detailZoom = 9;
+const gridZoom = 15;
+const gridSize = 2 ** gridZoom;
 
 export const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180;
 export function viewport(bounds) {
@@ -9,15 +13,38 @@ export function viewport(bounds) {
   return { w: wrap(w), s: Math.max(-86, s), e: wrap(e), n: Math.min(86, n) };
 }
 
-export function createWorld({ container, browse, select, basemap }) {
+function tileColumn(lng) {
+  return Math.floor((lng + 180) / 360 * gridSize);
+}
+
+function tileRow(lat) {
+  const radians = Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 180;
+  return Math.max(0, Math.min(gridSize - 1, Math.floor((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * gridSize)));
+}
+
+function tileFeature(x, y) {
+  const west = x / gridSize * 360 - 180, east = (x + 1) / gridSize * 360 - 180;
+  const latitude = row => Math.atan(Math.sinh(Math.PI * (1 - 2 * row / gridSize))) * 180 / Math.PI;
+  const north = latitude(y), south = latitude(y + 1);
+  return {
+    type: 'Feature', properties: { key: gridZoom + '/' + x + '/' + y },
+    geometry: { type: 'Polygon', coordinates: [[[west,south],[east,south],[east,north],[west,north],[west,south]]] }
+  };
+}
+
+export function createWorld({ container, browse, select, basemap, gridStatus }) {
   const ML = window.maplibregl;
+  const performanceMode = document.documentElement.classList.contains('hw-q-performance');
+  const fitGlobe = () => overviewZoom + Math.log2(Math.min(1, Math.max(240, Math.min(container.clientWidth, container.clientHeight)) / 480));
   const map = new ML.Map({
-    container, center: [100.5385, 5.3505], zoom: 4,
-    maxZoom: 19, maxPitch: 65, pitch: 55, bearing: -15, dragRotate: true, pitchWithRotate: true, touchPitch: true,
-    pixelRatio: document.documentElement.classList.contains('hw-q-performance') ? 1 : Math.min(devicePixelRatio || 1, 2),
-    antialias: !document.documentElement.classList.contains('hw-q-performance'), fadeDuration: 0, attributionControl: false,
+    container, center: [100.5385, 5.3505], zoom: fitGlobe(),
+    maxZoom: 19, maxPitch: 65, dragRotate: true, pitchWithRotate: true, touchPitch: true,
+    pixelRatio: performanceMode ? 1 : Math.min(devicePixelRatio || 1, 1.5),
+    antialias: !performanceMode, fadeDuration: 0, attributionControl: false,
     style: {
       version: 8,
+      projection: { type: 'globe' },
+      sky: { 'sky-color': '#141d38', 'horizon-color': '#b8d6ed', 'atmosphere-blend': performanceMode ? 0 : 0.45 },
       light: { anchor:'map', color:'#fff4e4', intensity:0.42, position:[1.5,215,45] },
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
@@ -35,8 +62,10 @@ export function createWorld({ container, browse, select, basemap }) {
   map.addControl(new ML.AttributionControl({ compact: false }), 'bottom-right');
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
-  let ready = false, gone = false, rows = [], lastData, stopLayer = null, modelKeys = '';
+  let ready = false, gone = false, rows = [], lastData, stopLayer = null, loadingStops = false, modelKeys = '';
   let avatar, avatarMarker, avatarFix, avatarVersion = 0;
+  let in3D = true, terrainFailed = false, closeView = false;
+  let gridOn = false, gridCell = '', gridBounds = '';
   const altitude = (lng, lat) => map.queryTerrainElevation([lng,lat]) || 0;
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches ||
     /\bhw-(still|q-performance)\b/.test(document.documentElement.className);
@@ -81,18 +110,37 @@ export function createWorld({ container, browse, select, basemap }) {
     } catch (_) { /* The position marker remains usable. */ }
   }
   const heartButtons = new Map();
-  const visibleStops = () => {
-    if (!ready || gone || !map.getLayer('stop')) return;
-    const ids = new Set(map.queryRenderedFeatures({ layers: ['stop'] }).map(f => f.properties.id));
-    // The symbol can be culled while terrain tiles load. A single stop has no cluster to preserve.
-    if (!ids.size && rows.length === 1) {
-      const point = map.project([rows[0].lng,rows[0].lat]);
-      if (point.x >= 0 && point.y >= 0 && point.x <= container.clientWidth && point.y <= container.clientHeight) ids.add(rows[0].id);
-    }
-    const visible = rows.filter(row => ids.has(row.id));
+  const individualStops = ['!', ['has','point_count']];
+  function updateStopModels(visible) {
+    if (!stopLayer?.ready) return;
+    const models = visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: category(row), dx: 0 }));
+    models.sort((a, b) => a.id.localeCompare(b.id));
+    const key = JSON.stringify(models);
+    if (key === modelKeys) return;
+    modelKeys = key;
+    stopLayer.set(models);
+    // Hide a drawn heart only after its replacement is in the 3D layer.
+    map.setPaintProperty('stop', 'icon-opacity', models.length ?
+      ['case', ['in', ['get','id'], ['literal', models.map(model => model.id)]], 0.01, 1] : 1);
+  }
+  function removeMissingHearts(ids) {
     for (const [id, marker] of heartButtons) {
       if (!ids.has(id)) { marker.remove(); heartButtons.delete(id); }
     }
+  }
+  const visibleStops = () => {
+    if (!ready || gone || !rows.length || map.isMoving() || !map.isSourceLoaded('stairs')) return;
+    // Symbol placement can briefly omit hearts during tile and terrain updates.
+    const unclustered = new Set(map.querySourceFeatures('stairs', { filter:individualStops }).map(f => f.properties.id));
+    if (rows.length === 1) unclustered.add(rows[0].id);
+    const visible = rows.filter(row => {
+      if (!unclustered.has(row.id)) return false;
+      const point = map.project([row.lng,row.lat]);
+      const margin = 40;
+      return point.x >= -margin && point.y >= -margin &&
+        point.x <= container.clientWidth + margin && point.y <= container.clientHeight + margin;
+    });
+    removeMissingHearts(new Set(visible.map(row => row.id)));
     for (const row of visible) {
       if (heartButtons.has(row.id)) continue;
       const btn = document.createElement('button');
@@ -109,22 +157,58 @@ export function createWorld({ container, browse, select, basemap }) {
         .setLngLat([row.lng,row.lat]).addTo(map));
       btn.setAttribute('aria-label', 'Open stop: ' + row.name);
     }
-    if (!stopLayer?.ready) return;
-    const key = JSON.stringify(visible.map(row => [row.id, row.lng, row.lat, category(row)]));
-    if (key === modelKeys) return;
-    modelKeys = key;
-    stopLayer.set(visible.map(row => ({ key: row.id, id: row.id, lng: row.lng, lat: row.lat, cat: category(row), dx: 0 })));
+    updateStopModels(visible);
   };
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
-  let in3D = true, terrainFailed = false;
   function updateTerrain() {
     if (gone || !ready || !map.getSource('world-elevation')) return;
-    const enable = in3D && !terrainFailed && map.getZoom() >= 9;
+    const enable = in3D && !terrainFailed && map.getZoom() >= detailZoom;
     if (enable !== !!map.getTerrain()) {
       map.setTerrain(enable ? { source:'world-elevation', exaggeration:1 } : null);
     }
   }
-  map.on('moveend', () => { updateTerrain(); refresh(); });
+  function updateGrid() {
+    const source = map.getSource('world-grid');
+    if (!source) return;
+    const cells = [];
+    let key = '';
+    if (gridOn && map.getZoom() >= 14) {
+      const bounds = map.getBounds();
+      const west = tileColumn(bounds.getWest()), east = tileColumn(bounds.getEast());
+      const north = tileRow(bounds.getNorth()), south = tileRow(bounds.getSouth());
+      if ((east - west + 1) * (south - north + 1) <= 256) {
+        key = [west, east, north, south].join(',');
+        if (key !== gridBounds) {
+          for (let x = west; x <= east; x++) {
+            const column = (x % gridSize + gridSize) % gridSize;
+            for (let y = north; y <= south; y++) cells.push(tileFeature(column, y));
+          }
+        }
+      }
+    }
+    if (key !== gridBounds) {
+      gridBounds = key;
+      source.setData({ type:'FeatureCollection', features:cells });
+    }
+    gridStatus?.(gridOn ? (key ? (gridCell ? 'Tile ' + gridCell : 'Tap a tile to select it.') : 'Zoom in to see the tile grid.') : '');
+  }
+  function updateView() {
+    const close = map.getZoom() >= detailZoom;
+    if (close === closeView) return;
+    closeView = close;
+    avatar?.show(close && !!avatarFix);
+    if (!in3D) return;
+    const pitch = close ? 52 : 0;
+    if (Math.abs(map.getPitch() - pitch) <= 1) return;
+    map.easeTo({ pitch, duration: reduced() ? 0 : 280 });
+    return true;
+  }
+  map.on('moveend', () => {
+    if (updateView()) return;
+    updateTerrain();
+    updateGrid();
+    refresh();
+  });
   let lastVisibilityCheck = 0;
   map.on('render', () => {
     const now = performance.now();
@@ -134,24 +218,39 @@ export function createWorld({ container, browse, select, basemap }) {
     }
   });
   map.on('idle', visibleStops);
+  function showRasterFallback() {
+    if (!map.getSource('base')) {
+      map.addSource('base', {
+        type:'raster', tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+        tileSize:256, maxzoom:19,
+        attribution:'<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
+      });
+      map.addLayer({ id:'base', type:'raster', source:'base' }, 'world-vector-ground');
+    }
+    map.setLayoutProperty('world-vector-ground','visibility','none');
+    map.setLayoutProperty('base','visibility','visible');
+  }
   map.on('error', e => {
     if (gone) return;
     if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; }
     if (e.sourceId === 'buildings') {
-      if (map.getLayer('world-vector-ground') && map.getLayoutProperty('world-vector-ground','visibility') === 'visible') {
-        map.setLayoutProperty('world-vector-ground','visibility','none');
-        map.setLayoutProperty('base','visibility','visible');
-      }
+      if (map.getLayer('world-vector-ground')) showRasterFallback();
       basemap('Detailed map tiles are unavailable. The base map and staircase list remain available.');
       return;
     }
     basemap('Map tiles may be unavailable. You can still browse shared stops and use coordinates.');
   });
   map.on('sourcedata', e => {
-    if (!gone && e.sourceId === 'base' && e.tile?.state === 'loaded') basemap('');
+    if (gone || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded' || !map.getLayer('base')) return;
+    if (map.getLayoutProperty('base','visibility') !== 'none') {
+      map.setLayoutProperty('base','visibility','none');
+      map.setLayoutProperty('world-vector-ground','visibility','visible');
+      basemap('');
+    }
   });
   map.on('load', () => {
     if (gone) return;
+    if (!in3D) map.setProjection({ type:'mercator' });
     const heart = ['.##.##.','#######','#######','.#####.','..###..','...#...'];
     for (const [id, color] of Object.entries(colours).map(([c,color]) => ['heart-'+c,color])) {
       const c = document.createElement('canvas');
@@ -163,25 +262,10 @@ export function createWorld({ container, browse, select, basemap }) {
     }
     ready = true;
     refresh();
-    map.addSource('base', {
-      type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256, maxzoom: 19,
-      attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
-    });
-    map.addLayer({ id: 'base', type: 'raster', source: 'base' }, 'cluster');
+    map.addLayer({ id:'world-vector-ground', type:'background', paint:{ 'background-color':'#e9e7dd' } }, 'cluster');
     map.addSource('buildings', {
       type: 'vector', url: 'https://tiles.openfreemap.org/planet',
       attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
-    });
-    const ground = 'world-vector-ground';
-    map.addLayer({ id:ground, type:'background', layout:{ visibility:'none' },
-      paint:{ 'background-color':'#e9e7dd' } }, 'cluster');
-    map.on('sourcedata', e => {
-      if (!gone && e.sourceId === 'buildings' && e.tile?.state === 'loaded' &&
-          map.getLayoutProperty(ground,'visibility') === 'none') {
-        map.setLayoutProperty(ground,'visibility','visible');
-        map.setLayoutProperty('base','visibility','none');
-      }
     });
     for (const [id, sourceLayer, color] of [
       ['land-cover','landcover',['match',['get','class'],'wood','#acc49e','grass','#c5d6ac','sand','#e4dac2','ice','#f4f7f7','#d8dec9']],
@@ -191,6 +275,11 @@ export function createWorld({ container, browse, select, basemap }) {
       map.addLayer({ id, type:'fill', source:'buildings', 'source-layer':sourceLayer,
         paint:{ 'fill-color':color } }, 'cluster');
     }
+    map.addLayer({
+      id:'world-boundaries', type:'line', source:'buildings', 'source-layer':'boundary',
+      filter:['==',['get','admin_level'],2],
+      paint:{ 'line-color':'#776f92', 'line-width':1, 'line-opacity':0.65, 'line-dasharray':[3,2] }
+    }, 'cluster');
     const mainRoad = ['in',['get','class'],['literal',['motorway','trunk','primary','secondary']]];
     const footpath = ['in',['get','class'],['literal',['path','track']]];
     for (const [id, filter, minzoom, widths, colors] of [
@@ -225,7 +314,7 @@ export function createWorld({ container, browse, select, basemap }) {
     });
     updateTerrain();
     for (const [id, sourceLayer, minzoom, placement] of [
-      ['world-place-names', 'place', 6, 'point'],
+      ['world-place-names', 'place', 2, 'point'],
       ['world-road-names', 'transportation_name', 14, 'line'],
       ['world-landmarks', 'poi', 16, 'point']
     ]) {
@@ -235,11 +324,26 @@ export function createWorld({ container, browse, select, basemap }) {
         layout: {
           'text-field': ['coalesce',['get','name:latin'],['get','name']],
           'text-font': ['Noto Sans Regular'], 'text-size': 12, 'symbol-placement': placement,
+          'symbol-sort-key': ['coalesce', ['get','rank'], 99],
           'text-max-width': 10, 'text-padding': 4
         },
         paint: { 'text-color': '#2f2843', 'text-halo-color': '#fff9f3', 'text-halo-width': 1.5 }
       }, 'cluster');
     }
+    map.addSource('world-grid', { type:'geojson', data:empty() });
+    map.addLayer({
+      id:'world-grid-selection', type:'fill', source:'world-grid', filter:['==',['get','key'],''],
+      paint:{ 'fill-color':'#ffc95a', 'fill-opacity':0.28 }
+    }, 'cluster');
+    map.addLayer({
+      id:'world-grid-line', type:'line', source:'world-grid',
+      paint:{ 'line-color':'#675c9f', 'line-width':1.3, 'line-opacity':0.85 }
+    }, 'cluster');
+    updateGrid();
+  });
+  function loadStops() {
+    if (loadingStops) return;
+    loadingStops = true;
     import('./stops3d.js').then(({ createStopLayer }) => {
       if (gone) return;
       stopLayer = createStopLayer({
@@ -251,7 +355,6 @@ export function createWorld({ container, browse, select, basemap }) {
         onReady: () => {
           if (gone) return;
           container.classList.add('world-stops3d');
-          map.setPaintProperty('stop', 'icon-opacity', 0.01);
           modelKeys = '';
           visibleStops();
         },
@@ -259,8 +362,9 @@ export function createWorld({ container, browse, select, basemap }) {
       });
       map.addLayer(stopLayer, 'stop');
     }).catch(() => { stopLayer = null; });
-  });
+  }
   map.on('click', e => {
+    if (!ready || gone) return;
     const { x, y } = e.point;
     if (map.queryRenderedFeatures(e.point, { layers:['cluster'] }).length) return;
     const [hit] = map.queryRenderedFeatures([[x-16,y-12],[x+16,y+48]], { layers:['stop'] });
@@ -268,6 +372,12 @@ export function createWorld({ container, browse, select, basemap }) {
     if (row) {
       stopLayer?.select(row.id);
       select(row);
+    } else if (gridOn && gridBounds) {
+      const column = tileColumn(wrap(e.lngLat.lng));
+      const key = gridZoom + '/' + column + '/' + tileRow(e.lngLat.lat);
+      gridCell = gridCell === key ? '' : key;
+      map.setFilter('world-grid-selection', ['==',['get','key'],gridCell]);
+      updateGrid();
     }
   });
   map.on('click','cluster', async e => {
@@ -286,13 +396,26 @@ export function createWorld({ container, browse, select, basemap }) {
     },
     set3D(on) {
       in3D = on;
+      if (ready) map.setProjection({ type:on ? 'globe' : 'mercator' });
       if (map.getLayer('world-buildings')) map.setLayoutProperty('world-buildings','visibility',on?'visible':'none');
       updateTerrain();
-      map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -15 : 0, duration: 0 });
+      map.easeTo({ pitch: on && closeView ? 52 : 0, bearing: on ? map.getBearing() : 0, duration: reduced() ? 0 : 280 });
+    },
+    overview() {
+      map.easeTo({ zoom:fitGlobe(), pitch:0, bearing:0, duration:reduced() ? 0 : 600 });
+    },
+    setGrid(on) {
+      gridOn = on;
+      if (!on) {
+        gridCell = '';
+        if (map.getLayer('world-grid-selection')) map.setFilter('world-grid-selection', ['==',['get','key'],'']);
+      }
+      updateGrid();
     },
     show(stops) {
       rows = stops;
       if (!ready) return;
+      if (rows.length) loadStops();
       const data = { ...empty(), features: rows.map(row => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [row.lng,row.lat] },
         properties: { id: row.id, icon: 'heart-'+category(row) }
@@ -301,8 +424,10 @@ export function createWorld({ container, browse, select, basemap }) {
       if (key !== lastData) {
         lastData = key;
         map.getSource('stairs').setData(data);
-        modelKeys = '';
-        if (stopLayer) stopLayer.set([]);
+        if (!rows.length) {
+          removeMissingHearts(new Set());
+          updateStopModels([]);
+        }
       }
     },
     destroy() {
@@ -312,7 +437,7 @@ export function createWorld({ container, browse, select, basemap }) {
       for (const marker of heartButtons.values()) marker.remove();
       heartButtons.clear();
       container.remove();
-      // MapLibre 4.7 calls WEBGL_lose_context during removal. Forcing context
+      // MapLibre calls WEBGL_lose_context during removal. Forcing context
       // loss can block Chromium's software renderer while other canvases are
       // active. Let the browser reclaim the detached context after normal cleanup.
       setTimeout(() => {
