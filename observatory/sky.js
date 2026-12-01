@@ -22,6 +22,20 @@ export function sun(date, lat, lng) {
   return { alt: alt / R, az: ((az / R) % 360 + 360) % 360 };
 }
 
+// Low-precision lunar orbit (ecliptic longitude/latitude to local horizon).
+export function moon(date, lat, lng) {
+  const days = date.getTime()/864e5 - 10957.5;
+  const anomaly = (134.963 + 13.064993*days)*R;
+  const lon = (218.316 + 13.176396*days + 6.289*Math.sin(anomaly))*R;
+  const beta = 5.128*R*Math.sin((93.272 + 13.22935*days)*R), tilt = 23.439*R;
+  const dec = Math.asin(Math.sin(beta)*Math.cos(tilt) + Math.cos(beta)*Math.sin(tilt)*Math.sin(lon));
+  const ra = Math.atan2(Math.sin(lon)*Math.cos(tilt)-Math.tan(beta)*Math.sin(tilt),Math.cos(lon));
+  const hour = (280.46061837 + 360.98564736629*days + lng)*R - ra;
+  const alt = Math.asin(Math.sin(lat*R)*Math.sin(dec) + Math.cos(lat*R)*Math.cos(dec)*Math.cos(hour));
+  const az = Math.atan2(-Math.sin(hour),Math.tan(dec)*Math.cos(lat*R)-Math.sin(lat*R)*Math.cos(hour));
+  return { alt:alt/R, az:(az/R + 360)%360 };
+}
+
 // WMO weather codes (Open-Meteo) → how hard it rains (0–1) and how foggy it is (0–1)
 const RAIN = { 51: .3, 53: .35, 55: .45, 56: .35, 57: .45, 61: .5, 63: .7, 65: .9, 66: .5, 67: .8, 80: .55, 81: .75, 82: .95, 95: 1, 96: 1, 99: 1 };
 const FOG = { 45: .8, 48: .85 };
@@ -31,7 +45,7 @@ export const PREVIEWS = ['live', 'day', 'dusk', 'night', 'rain', 'fog', 'haze'];
     preview: one of PREVIEWS ('live' uses the reading and the clock)} → state. */
 export function skyState({ now = new Date(), lat, lng, wx = null, hazeLevel = 0, preview = 'live' } = {}) {
   const s = sun(now, lat, lng);
-  let tod = s.alt > 6 ? 'day' : s.alt > -6 ? (now.getUTCHours() + 8) % 24 < 12 ? 'dawn' : 'dusk' : 'night'; // Malaysia time for morning or evening
+  let tod = s.alt > 6 ? 'day' : s.alt > -6 ? s.az < 180 ? 'dawn' : 'dusk' : 'night'; // the rising sun is east of the meridian
   let rain = 0, fog = 0, haze = 0, cloud = 0, src = 'clock';
   if (preview === 'live') {
     if (wx) { const c = +wx.weather_code; rain = RAIN[c] || (+wx.precipitation > 0 ? .3 : 0); fog = FOG[c] || 0; cloud = Math.max(0, Math.min(1, (+wx.cloud_cover || 0) / 100)); src = 'live'; }
@@ -44,13 +58,13 @@ export function skyState({ now = new Date(), lat, lng, wx = null, hazeLevel = 0,
     if (['rain', 'fog', 'haze'].includes(preview)) tod = 'day';
     src = 'preview';
   }
-  return { tod, alt: s.alt, az: s.az, rain, fog, haze, cloud, src, preview };
+  return { tod, moon:moon(now, lat, lng), alt: s.alt, az: s.az, rain, fog, haze, cloud, src, preview };
 }
 
 const mix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * (1 - t) + parseInt(b.substr(i, 2), 16) * t).toString(16).padStart(2, '0')).join('');
 
 /** The look for a state and a map look ('realistic' | 'fantasy'): MapLibre sky and light, the CSS layers and the 3D lights. */
-export function skyLook(st, mode) {
+function phaseLook(st, mode) {
   const fan = mode === 'fantasy', dim = Math.max(st.rain * .55, st.fog * .45, st.cloud * .3);
   const T = {
     realistic: { day: ['#cfe2f3', '#eef1ec'], dawn: ['#9fb3d8', '#f6c7a0'], dusk: ['#5a6aa6', '#f39a6b'], night: ['#0d1630', '#24305a'] },
@@ -64,10 +78,10 @@ export function skyLook(st, mode) {
   const sky = { 'sky-color': skyC, 'horizon-color': horC, 'fog-color': veil ? fogC : (fan ? '#0d1736' : '#e6e9e2'),
     'sky-horizon-blend': .6, 'horizon-fog-blend': veil ? .95 : fan ? .55 : .7, 'fog-ground-blend': veil ? .35 : fan ? .72 : .85, 'atmosphere-blend': fan ? .7 : .4 };
   // the ground light: low and warm at dawn and dusk, dim and blue at night, flat under rain or fog
-  const polar = st.tod === 'day' ? Math.max(20, 90 - Math.max(st.alt, 10)) : st.tod === 'night' ? 40 : 75;
+  const polar = st.tod === 'day' ? Math.max(20, 90 - Math.max(st.alt, 10)) : st.tod === 'night' ? 90-Math.max(9,st.moon?.alt ?? 50) : 75;
   const lightC = { day: fan ? '#c9d4ff' : '#ffffff', dawn: '#ffd2a6', dusk: '#ffb487', night: fan ? '#9fb0ff' : '#8ea0d8' }[st.tod];
   const lightI = ({ day: fan ? .5 : .38, dawn: .3, dusk: .28, night: fan ? .45 : .2 }[st.tod]) * (1 - dim * .5);
-  const light = { anchor: 'map', position: [1.4, st.tod === 'day' || st.tod === 'dawn' || st.tod === 'dusk' ? st.az : 215, polar], color: lightC, intensity: lightI };
+  const light = { anchor: 'map', position: [1.4, st.tod === 'day' || st.tod === 'dawn' || st.tod === 'dusk' ? st.az : (st.moon?.az ?? 215), polar], color: lightC, intensity: lightI };
   // the CSS layers: a tint (dusk, night, storm), the fog veil, the rain
   // (a plain see-through colour: Fantasy's moonlit ground gets a light lift by day; Realistic darkens toward night)
   const tint = fan ? { day: .16, dawn: .12, dusk: .14, night: 0 }[st.tod] : { day: 0, dawn: .12, dusk: .2, night: .46 }[st.tod];
@@ -78,6 +92,27 @@ export function skyLook(st, mode) {
   return { sky, light, tint: Math.min(.6, tint + (st.rain ? st.rain * .14 : 0)), tintC: st.rain && st.tod === 'day' && !fan ? '#3f4a58' : tintC,
     veil, veilC: fogC, rain: st.rain, lamps, key: key * (1 - dim * .45), hemi: (fan ? 1 : st.tod === 'night' ? .35 : st.tod === 'day' ? 1 : .7) * (1 - dim * .25),
     warm: st.tod === 'dawn' || st.tod === 'dusk' };
+}
+
+// Blend the twilight colours at the actual solar altitude, including the
+// shortest compass arc between the sun and moon during their handover.
+export function skyLook(st, mode) {
+  const current = phaseLook(st,mode);
+  if (st.preview !== 'live') return current;
+  const twilight = st.az < 180 ? 'dawn' : 'dusk';
+  const phase = name => phaseLook({...st,tod:name},mode);
+  const a = st.alt < 0 ? phase('night') : phase(twilight);
+  const b = st.alt < 0 ? phase(twilight) : phase('day');
+  const f = Math.max(0,Math.min(1,st.alt < 0 ? (st.alt+10)/10 : st.alt/10));
+  const t = f*f*(3-2*f), blend = (x,y) => x+(y-x)*t;
+  for (const k of ['sky-color','horizon-color','fog-color']) current.sky[k] = mix(a.sky[k],b.sky[k],t);
+  for (const k of ['tint','lamps','key','hemi']) current[k] = blend(a[k],b[k]);
+  current.tintC = mix(a.tintC,b.tintC,t);
+  current.light.color = mix(a.light.color,b.light.color,t);
+  current.light.intensity = blend(a.light.intensity,b.light.intensity);
+  const az = a.light.position[1], delta = (b.light.position[1]-az+540)%360-180;
+  current.light.position = [1.4,(az+t*delta+360)%360,blend(a.light.position[2],b.light.position[2])];
+  return current;
 }
 
 /** Words for the caption under the map. */

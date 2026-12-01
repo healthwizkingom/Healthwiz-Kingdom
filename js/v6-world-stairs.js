@@ -114,30 +114,47 @@ const HWWorldStairs = (() => {
     paint();
   }
 
-  let locationRequest = 0;
-  function locate() {
-    const generation = ++locationRequest;
-    if (!navigator.geolocation || !window.isSecureContext) {
-      locationMessage = 'Device location is unavailable. Pan the map or enter coordinates.';
-      paint();
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(p => {
-      if (generation !== locationRequest || !controller) return;
-      const lat = Math.max(-85.05, Math.min(85.05, p.coords.latitude));
-      controller.showAvatar(p.coords.longitude, lat, HWCampus.avatarUrl());
-      jump(p.coords.longitude, lat);
-      locationMessage = 'Your position is shown on your map.';
-      paint();
-    }, () => {
-      if (generation !== locationRequest) return;
-      locationMessage = 'Device location is unavailable. Pan the map or enter coordinates.';
-      paint();
-    }, { timeout: 10000, maximumAge: 30000 });
+  let locationRequest = 0, locator;
+  function stopLocating() {
+    ++locationRequest;
+    locator?.stop();
+    locator = null;
+  }
+  async function locate() {
+    if (!controller) return;
+    stopLocating();
+    const generation = locationRequest;
+    let first = true;
+    const next = await HWObsMap.locator({
+      onState(state) {
+        if (generation !== locationRequest) return;
+        if (state === 'error') {
+          controller.hideAvatar();
+          locationMessage = 'Device location is unavailable. Pan the map or enter coordinates.';
+          paint();
+        }
+      },
+      onFix(fix) {
+        if (generation !== locationRequest) return;
+        const lat = Math.max(-85.05,Math.min(85.05,fix.lat));
+        if (first) controller.map.jumpTo({center:[fix.lng,lat],zoom:15});
+        controller.showAvatar(fix.lng,lat,HWCampus.avatarUrl(),fix);
+        if (first) {
+          locationMessage = 'Following your location. Drag to look around, or hide your character to stop GPS.';
+          paint();
+          first = false;
+        }
+      }
+    });
+    if (generation !== locationRequest) return;
+    locator = next;
+    controller.hideAvatar();
+    locator.startGps();
   }
 
   function jump(lng, lat) {
     if (!controller) return;
+    controller.releaseFollow();
     locationMessage = '';
     controller.map.jumpTo({ center: [lng, lat], zoom: 15 });
     paint();
@@ -302,6 +319,8 @@ const HWWorldStairs = (() => {
     return '<details class="world-map-menu" id="world-map-menu">'
       + '<summary class="hudbtn" aria-label="HealthWiz map menu"><img src="assets/icons/icon-192.png" alt="" width="56" height="56"></summary>'
       + '<div class="world-menu-panel" role="group" aria-label="Map controls"><strong>Map controls</strong>'
+      + '<div class="cmpmodes" role="group" aria-label="Map style">'+['fantasy','realistic'].map(m =>
+        '<button type="button" class="cmpmode" data-a="worldlook" data-m="'+m+'" aria-pressed="'+(HWCampus.state.mode === m)+'">'+(m === 'fantasy'?'Fantasy':'Realistic')+'</button>').join('')+'</div>'
       + HWCampusHud.actionGrid(controls)
       + '<ul class="world-key" aria-label="Stair intensity"><li><i class="cmplg m1"></i>Mild</li><li><i class="cmplg m2"></i>Moderate</li><li><i class="cmplg m3"></i>Vigorous</li><li><i class="cmplg"></i>Unrated</li></ul></div></details>';
   }
@@ -360,9 +379,13 @@ const HWWorldStairs = (() => {
     controller.setGrid(gridOn);
     syncControls();
   };
+  acts.worldlook = d => {
+    acts.cmpmode({m:d.m});
+    controller?.setMode();
+  };
   acts.worldlocate = locate;
   acts.worldhideavatar = () => {
-    ++locationRequest;
+    stopLocating();
     controller?.hideAvatar();
     locationMessage = '';
     paint();
@@ -374,7 +397,7 @@ const HWWorldStairs = (() => {
     HWCampusStop.clearWorld();
     full = false;
     document.documentElement.classList.remove('cmp-fs');
-    ++locationRequest;
+    stopLocating();
     ++loadGeneration;
     ++queryGeneration;
     controller?.destroy();
