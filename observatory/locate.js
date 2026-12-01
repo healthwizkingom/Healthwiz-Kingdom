@@ -7,9 +7,10 @@
 /** opts: {onFix({lng, lat, accuracy, source}), onState(state, info)} → {startGps(), startDemo(path), stop(), get state}.
  *  States: 'off', 'asking' (waiting for permission or the first fix), 'gps', 'demo', 'error' (info.code, info.message). */
 export function createLocator(opts) {
-  let state = 'off', watch = null, demoTimer = null;
+  let generation = 0, state = 'off', watch = null, demoTimer = null;
   const set = (s, info) => { state = s; opts.onState(s, info || {}); };
   function clear() {
+    generation++;
     if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch);
     watch = null; clearInterval(demoTimer); demoTimer = null;
   }
@@ -19,12 +20,17 @@ export function createLocator(opts) {
       clear();
       if (!('geolocation' in navigator)) return set('error', { code: 'none', message: 'This browser cannot share its location.' });
       if (!window.isSecureContext) return set('error', { code: 'insecure', message: 'Location needs a secure page (https:// or localhost).' });
+      const current = generation;
+      let latest = -Infinity;
       set('asking');
       watch = navigator.geolocation.watchPosition(p => {
-        if (state !== 'asking' && state !== 'gps') return;
+        if (current !== generation || p.timestamp < latest) return;
+        if (!Number.isFinite(p.coords.longitude) || !Number.isFinite(p.coords.latitude)) return;
+        latest = p.timestamp ?? latest;
         if (state === 'asking') set('gps');
-        opts.onFix({ lng: p.coords.longitude, lat: p.coords.latitude, accuracy: p.coords.accuracy, source: 'gps' });
+        opts.onFix({ lng: p.coords.longitude, lat: p.coords.latitude, accuracy: p.coords.accuracy, speed:p.coords.speed, heading:p.coords.heading, source: 'gps' });
       }, e => {
+        if (current !== generation) return;
         if (state === 'gps' && e.code !== 1) return; // a timeout between fixes: keep the last one and keep listening
         clear();
         const message = e.code === 1 ? 'Location permission was not given, or this page is not allowed to ask for it.'

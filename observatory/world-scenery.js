@@ -1,7 +1,13 @@
 // Cartography for the World map. Layer data comes from OpenFreeMap and Mapterhorn.
 // Canopies are illustrative scenery sampled inside mapped parks and woods.
 const source = 'buildings';
+// Surveyed KMKU boundary from data/campus-osm.geojson (OSM way 463269144).
+const campus = {"type":"Polygon","coordinates":[[[100.5403277,5.3481612],[100.5403313,5.3488908],[100.5402669,5.3493331],[100.5402492,5.3495533],[100.5400945,5.3518018],[100.5399924,5.3532596],[100.5387238,5.3535],[100.538528,5.353484],[100.5382168,5.3531101],[100.538241,5.353038],[100.5378708,5.3526107],[100.5370455,5.3523002],[100.5369044,5.3519417],[100.5365287,5.3507954],[100.5365817,5.3502681],[100.5367346,5.349727],[100.5371789,5.3488081],[100.5376081,5.3488508],[100.5387527,5.3484879],[100.5403277,5.3481612]]]};
 const elevation = 'world-elevation';
+export const planetUrl = 'https://tiles.openfreemap.org/planet';
+export const offlinePlanet = 'data:application/json,' + encodeURIComponent(JSON.stringify({
+  tilejson:'3.0.0',tiles:['data:application/x-protobuf;base64,'],minzoom:0,maxzoom:0
+}));
 const placeName = ['coalesce', ['get','name:latin'], ['get','name']];
 const kind = ['get','class'];
 const geometry = ['geometry-type'];
@@ -42,13 +48,13 @@ export function addWorldStars(container) {
   container.prepend(canvas);
 }
 
-export function addWorldScenery(map, { in3D, performanceMode }) {
+export function addWorldScenery(map, { in3D, performanceMode, buildingUrl }) {
   const add = layer => map.addLayer(layer,'cluster');
   const vector = (id, type, sourceLayer, paint, extras = {}) =>
     add({ id, type, source, 'source-layer':sourceLayer, paint, ...extras });
   add({ id:'world-vector-ground', type:'background', paint:{ 'background-color':'#e5e0c2' } });
   map.addSource(source, {
-    type:'vector', url:'https://tiles.openfreemap.org/planet',
+    type:'vector', url:navigator.onLine ? planetUrl : offlinePlanet,
     attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>'
   });
   map.addSource(elevation, {
@@ -62,7 +68,7 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
   });
   vector('land-use','fill','landuse',{
     'fill-color':['match',kind,'residential','#e2d9c6','industrial','#ded2c6','commercial','#ebdccc',
-      'cemetery','#a8bb8c',['pitch','track'],'#a9c18e','school','#e5d5b3','farmland','#ddd7a1','#e7ddc3']
+      'cemetery','#a8bb8c',['pitch','track'],'#a9c18e',['school','college','university'],'#e5d5b3',['farmland','farmyard'],'#d8ce95',['orchard','plantation'],'#a3bc77','hospital','#eed1ce','#e7ddc3']
   },{ minzoom:7 });
   vector('parks','fill','park',{ 'fill-color':'#a5c58b', 'fill-opacity':0.68 },{
     filter:['==',geometry,'Polygon']
@@ -73,7 +79,7 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
 
   if (!performanceMode) add({
     id:'world-relief', type:'hillshade', source:elevation, minzoom:9, maxzoom:15,
-    layout:{ visibility:in3D ? 'visible' : 'none' },
+    layout:{ visibility:in3D && navigator.onLine ? 'visible' : 'none' },
     paint:{
       'hillshade-illumination-anchor':'map','hillshade-illumination-direction':315,
       'hillshade-shadow-color':'#454766','hillshade-highlight-color':'#fff4db',
@@ -81,6 +87,15 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
     }
   });
   vector('water','fill','water',{ 'fill-color':atZoom(2,'#4e9eb0',15,'#74bfc4') });
+  if (!performanceMode) {
+    const glints = document.createElement('canvas');
+    glints.width = glints.height = 64;
+    const ctx = glints.getContext('2d');
+    ctx.fillStyle = '#effff8';
+    for (let i = 0; i < 9; i++) ctx.fillRect(random(i+3)*60,random(i+18)*60,3+random(i+31)*7,1);
+    map.addImage('world-water-glints',ctx.getImageData(0,0,64,64),{pixelRatio:2});
+    vector('world-water-glints','fill','water',{ 'fill-pattern':'world-water-glints','fill-opacity':.23 },{minzoom:13});
+  }
   vector('world-shorelines','line','water',{
     'line-color':'#3c8998','line-width':atZoom(6,0.4,16,1.7),'line-opacity':0.62
   },{ minzoom:6 });
@@ -99,6 +114,8 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
     'line-color':'#786987','line-width':atZoom(3,0.7,10,1.4),'line-opacity':0.75,'line-dasharray':[3,2]
   },{ filter:['==',['get','admin_level'],2] });
 
+  add({id:'world-ground-dusk',type:'background',minzoom:7,
+    paint:{'background-color':'#1b284a','background-opacity':0}});
   const major = classes(['motorway','trunk','primary','secondary']);
   const path = classes(['path','track']);
   const rail = classes(['rail','transit']);
@@ -123,17 +140,58 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
     'line-color':'#8a7d8d','line-width':atZoom(12,0.75,18,2.1),'line-dasharray':[2,2]
   },{ minzoom:12, filter:['all',['==',geometry,'LineString'],rail] });
 
-  const height = ['coalesce',['get','render_height'],0];
-  const stone = ['interpolate',['linear'],height,0,'#c8b6a7',12,'#d9c8b9',45,'#c1bac9',180,'#919eb9'];
-  vector('world-building-footprints','fill','building',{
-    'fill-color':stone,'fill-outline-color':'#a99892'
-  },{ minzoom:13 });
-  vector('world-buildings','fill-extrusion','building',{
-    'fill-extrusion-color':stone,
-    'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
-    'fill-extrusion-height':height,
-    'fill-extrusion-opacity':1
-  },{ minzoom:14, layout:{ visibility:in3D ? 'visible' : 'none' }, filter:['!',['has','hide_3d']] });
+  const bridge = ['all',['==',['get','brunnel'],'bridge'],['!',rail]];
+  for (const [id,color,width] of [['edge','#857e75',11],['deck','#fff0ce',8]]) {
+    vector('world-bridge-'+id,'line','transportation',{
+      'line-color':color,'line-width':atZoom(13,width / 4,18,width)
+    },{ minzoom:13, filter:bridge, layout:{ 'line-join':'round' } });
+  }
+  vector('world-road-glow','line','transportation',{
+    'line-color':'#ffca79','line-width':atZoom(11,2,18,12),'line-blur':2,'line-opacity':0
+  },{ minzoom:11,filter:major });
+
+  map.addSource('world-structures',{ type:'vector', tiles:[buildingUrl], minzoom:13, maxzoom:14,
+    attribution:'<a href="https://docs.overturemaps.org/attribution">© Overture Maps Foundation</a>' });
+  const visible = ['all',['>', ['distance',campus],0],['!=',['get','is_underground'],true],
+    ['!', ['has','hide_3d']]];
+  const height = ['max',2,['coalesce',['get','height'],['get','render_height'],
+    ['*',3.1,['coalesce',['get','num_floors'],['match',kind,['apartments','hospital','office'],4,'industrial',3,2]]]]];
+  const stone = ['interpolate',['linear'],height,0,'#c8b6a7',12,'#dbcabb',45,'#bfbacd',180,'#919eb9'];
+  const structures = (id,type,paint,extras) => add({ id,type,source:'world-structures','source-layer':'building',paint,filter:visible,...extras });
+  structures('world-building-footprints','fill',{ 'fill-color':stone,'fill-outline-color':'#a99892' },{ minzoom:13 });
+  const layout = { visibility:in3D ? 'visible' : 'none' };
+  if (!performanceMode) structures('world-shadows','fill',{
+    'fill-color':'#484254','fill-opacity':0.24,'fill-translate':[2,3],'fill-translate-anchor':'map'
+  },{ minzoom:15,layout });
+  const walls = { 'fill-extrusion-color':stone,'fill-extrusion-vertical-gradient':true,
+    'fill-extrusion-base':['coalesce',['get','min_height'],['get','render_min_height'],0],
+    'fill-extrusion-height':height };
+  structures('world-buildings','fill-extrusion',walls,{ minzoom:14,layout,
+    filter:['all',visible,['!=',['get','has_parts'],true]] });
+  structures('world-building-parts','fill-extrusion',walls,{ minzoom:14,layout,'source-layer':'building_part' });
+  if (!performanceMode) {
+    for (const [layer,id] of [['building','world-rooftops'],['building_part','world-part-rooftops']]) {
+      structures(id,'fill-extrusion',{
+        'fill-extrusion-color':['interpolate',['linear'],height,3,'#a77464',12,'#bc9b82',40,'#b5b8bf'],
+        'fill-extrusion-base':height,'fill-extrusion-height':['+',height,.35]
+      },{ minzoom:16,layout,'source-layer':layer,filter:layer === 'building' ?
+        ['all',visible,['!=',['get','has_parts'],true]] : visible });
+    }
+  }
+  const facade = document.createElement('canvas');
+  facade.width = facade.height = 32;
+  const face = facade.getContext('2d');
+  face.fillStyle = '#606574'; face.fillRect(0,0,32,32);
+  for (let y = 3; y < 32; y += 8) for (let x = 2; x < 32; x += 8) {
+    face.fillStyle = (x + y) % 3 ? '#898579' : '#edc48e';
+    face.fillRect(x,y,3,2);
+  }
+  map.addImage('world-evening-windows',face.getImageData(0,0,32,32));
+  if (!performanceMode) {
+    map.addSource('world-isolines',{ type:'geojson',data:featureCollection([]) });
+    add({ id:'world-contours',type:'line',source:'world-isolines',minzoom:12,
+      paint:{ 'line-width':0.8,'line-color':'#776c58','line-opacity':0.35 } });
+  }
 
   if (!performanceMode) {
     map.addSource('world-canopies', { type:'geojson', data:featureCollection([]) });
@@ -167,7 +225,7 @@ export function addWorldScenery(map, { in3D, performanceMode }) {
   }
 
   addLandmarkIcons(map);
-  const types = ['park','garden','zoo','peak','viewpoint','museum','attraction','monument','castle','rail','airport','stadium'];
+  const types = ['park','garden','zoo','peak','viewpoint','museum','attraction','monument','castle','rail','airport','stadium','college','university','school','hospital','bus','place_of_worship'];
   const icon = ['match',kind,
     ['park','garden','zoo'],'grove',['peak','viewpoint'],'summit',
     ['museum','attraction','monument','castle'],'culture',['rail','airport'],'transport','place'];
@@ -275,6 +333,9 @@ export function worldCanopies(features, center, bounds) {
         const x = (xi + 0.17 + 0.66 * random(seed)) * spacing;
         const y = (yi + 0.17 + 0.66 * random(seed + 1)) * spacing;
         if (x < local[0] || y < local[1] || x > local[2] || y > local[3]) continue;
+        const longitude = x - shift;
+        if (longitude >= 100.5365 && longitude <= 100.5404 && y >= 5.3481 && y <= 5.3536 &&
+          insideRing(longitude,y,campus.coordinates[0])) continue;
         if (!insideRing(x - shift,y,outline) || holes.some(ring => insideRing(x - shift,y,ring))) continue;
         trees.set(key,{ x,y,seed,distance:(x - center.lng)**2 + (y - center.lat)**2 });
       }

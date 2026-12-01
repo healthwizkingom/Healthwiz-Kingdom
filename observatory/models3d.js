@@ -26,6 +26,7 @@ const SUN_DIR = new THREE.Vector3(-0.42, 0.82, 0.38).normalize(); // from the so
 export function createModelLayer(opts) {
   const day = opts.look === 'day';
   let renderer, scene, camera, root = null, model = new THREE.Matrix4(), nodes = [], map = null, moon, catcher = null, hemi = null, rim = null;
+  let removed = false;
   let drapes = [], lamps = []; // the ground-level details (opts.propsUrl), each vertex on the terrain; their lamp materials
   let lng0, lat0, kx, ky;
   const toLngLat = (x, z) => [lng0 + x / kx, lat0 - z / ky];
@@ -79,6 +80,12 @@ export function createModelLayer(opts) {
   const BASE = { key: day ? 3.0 : 3.2, hemi: day ? 1.35 : 1.25, exp: day ? 1.0 : 1.15 };
   function light(L) {
     if (!moon) return;
+    if (L?.light?.position) {
+      const [,bearing,polar] = L.light.position, rad = Math.PI/180;
+      const radius = moon.position.distanceTo(moon.target.position);
+      const horizontal = radius*Math.sin(polar*rad);
+      moon.position.set(horizontal*Math.sin(bearing*rad),radius*Math.cos(polar*rad),-horizontal*Math.cos(bearing*rad)).add(moon.target.position);
+    }
     moon.intensity = BASE.key * (L ? L.key : 1);
     moon.color.set(day && L && L.warm ? 0xffc79a : day ? 0xfff4e2 : 0xdfe6ff);
     if (hemi) hemi.intensity = BASE.hemi * (L ? L.hemi : 1);
@@ -117,6 +124,10 @@ export function createModelLayer(opts) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = day ? 1.0 : 1.15;
       renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
       new GLTFLoader().load(opts.url, gltf => {
+        if (removed) {
+          gltf.scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }); });
+          return;
+        }
         root = gltf.scene;
         const ex = root.userData || {};
         lng0 = ex.origin_lng; lat0 = ex.origin_lat;
@@ -149,14 +160,15 @@ export function createModelLayer(opts) {
         if (opts.propsUrl) loadProps();
       }, undefined, e => opts.onError && opts.onError(e));
     },
-    render(gl, { modelViewProjectionMatrix }) {
+    render(gl, { defaultProjectionData }) {
       if (!root) return;
-      camera.projectionMatrix = new THREE.Matrix4().fromArray(modelViewProjectionMatrix).multiply(model);
+      camera.projectionMatrix.fromArray(defaultProjectionData.mainMatrix).multiply(model);
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); // the map canvas may have been resized
       renderer.render(scene, camera);
     },
     onRemove() {
+      removed = true;
       if (scene) scene.traverse(o => { if (o.geometry) o.geometry.dispose(); [].concat(o.material || []).forEach(mt => { for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) if (mt[k]) mt[k].dispose(); mt.dispose(); }); });
       if (moon && moon.shadow && moon.shadow.map) moon.shadow.map.dispose();
       renderer && renderer.dispose(); root = null; nodes = []; // the WebGL context is the map's: MapLibre releases it

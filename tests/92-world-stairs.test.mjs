@@ -55,8 +55,9 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
   const id = 'c36f047b-6668-455d-803d-78ef91739701';
   const { page, ctx, reqs, errors } = await openHttp({
     viewport: { width:390, height:844 },
-    init: () => { navigator.geolocation.getCurrentPosition = (_, deny) => deny({ code:1 }); },
+    init: () => { navigator.geolocation.watchPosition = (_, deny) => deny({ code:1 }); },
     route: async page => {
+      await page.route('https://stac.overturemaps.org/**', r => r.abort());
       await page.route('https://tile.openstreetmap.org/**', r => r.abort());
       await page.route('https://tiles.openfreemap.org/**', r => r.abort());
       await page.route('https://tiles.mapterhorn.com/**', r => r.abort());
@@ -223,14 +224,29 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(!reqs.some(url => /campus-osm|campus[^/]*[.]glb$/.test(url)));
     await page.evaluate(() => {
-      navigator.geolocation.getCurrentPosition = allow => allow({ coords: { latitude:35, longitude:139 } });
+      navigator.geolocation.watchPosition = allow => {
+        window.worldFix = allow;
+        allow({coords:{latitude:35,longitude:139},timestamp:1000});
+        return 73;
+      };
+      navigator.geolocation.clearWatch = id => { window.clearedWorldWatch = id; };
     });
     await page.getByRole('button', { name:'Use my location' }).click();
     await page.waitForSelector('#world-slot .world-avatar-ready', { timeout:30000 });
+    const motion = await page.evaluate(() => {
+      const avatar = window.testWorld.map.getLayer('avatar').implementation;
+      window.worldFix({coords:{latitude:35.0001,longitude:139,speed:3.3,heading:0},timestamp:2000});
+      return avatar.state;
+    });
+    assert.equal(motion.goal.lat,35.0001);
+    assert.ok(motion.pos.lat < motion.goal.lat,'a fresh fix starts an interpolated walk');
+    await page.waitForFunction(() => window.testWorld.map.getSource('avatar-trail')._data.geometry?.coordinates.length >= 2);
     assert.ok(reqs.some(url => /assets\/models\/avatars\/[^/]+[.]glb$/.test(url)));
     await page.locator('#world-map-menu summary').click();
     await page.getByRole('button', { name:'Hide character' }).click();
     await page.locator('#world-slot .world-avatar-ready').waitFor({ state:'hidden' });
+    assert.equal(await page.evaluate(() => window.clearedWorldWatch),73);
+    assert.deepEqual(await page.evaluate(() => window.testWorld.map.getSource('avatar-trail')._data.features),[]);
     await page.locator('#world-map-menu summary').click();
     await page.getByRole('button', { name:'Return to KMKU' }).click();
     await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
@@ -247,6 +263,7 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     viewport: { width:390, height:844 },
     ctxOpt: { serviceWorkers:'allow' },
     route: async page => {
+      await page.route('https://stac.overturemaps.org/**', r => r.abort());
       await page.route('https://tile.openstreetmap.org/**', r => r.abort());
       await page.route('https://tiles.openfreemap.org/**', r => r.abort());
       await page.route('https://tiles.mapterhorn.com/**', r => r.abort());
@@ -376,4 +393,56 @@ test('explicit Performance quality keeps campus markers and generated scenery', 
     assert.ok(await page.locator('.stm').count() > 30);
     assert.ok(!reqs.some(url => /(?:campus|heart-stop).*\.glb$/.test(url)));
   } finally { await ctx.close(); }
+});
+
+test('world elevations trace DEM slopes and leave missing or level ground clear', async () => {
+  const {terrainContours} = await import('../observatory/world-contours.js');
+  const bounds = {getWest:()=>100.53,getEast:()=>100.55,getSouth:()=>5.34,getNorth:()=>5.36};
+  const height = ([x]) => (x-100.5)*10000;
+  const lines = terrainContours(bounds,height,15).features[0].geometry.coordinates;
+  assert.ok(lines.length > 0);
+  for (const line of lines) for (const point of line) {
+    assert.ok(Math.abs(height(point)/20-Math.round(height(point)/20)) < 1e-8);
+  }
+  for (const h of [null, 37]) assert.deepEqual(terrainContours(bounds,()=>h,15).features,[]);
+});
+
+test('building archive uses PMTiles Hilbert order at Malaysian street zoom', async () => {
+  const {tileId} = await import('../observatory/building-tiles.js');
+  assert.deepEqual([[0,0],[0,1],[1,1],[1,0]].map(([x,y])=>tileId(1,x,y)),[1,2,3,4]);
+  const ids = new Set();
+  for (let x=0; x<16; x++) for (let y=0; y<16; y++) ids.add(tileId(4,x,y));
+  assert.deepEqual([ids.size,Math.min(...ids),Math.max(...ids)],[256,85,340]);
+});
+
+test('Overture reads a compressed leaf and falls back to the matching OpenFreeMap tile', async t => {
+  const {gzipSync} = await import('node:zlib');
+  const {buildingProtocol} = await import('../observatory/building-tiles.js');
+  const payload = Uint8Array.of(26,0), compressed = gzipSync(payload);
+  const leaf = gzipSync(Uint8Array.of(1,1,1,compressed.length,1));
+  const rootPage = gzipSync(Uint8Array.of(1,1,0,leaf.length,1));
+  const header = new Uint8Array(127), view = new DataView(header.buffer);
+  header.set(new TextEncoder().encode('PMTiles')); header[7]=3; header[97]=2; header[98]=2;
+  const offsets = [127,rootPage.length,0,0,127+rootPage.length,leaf.length,127+rootPage.length+leaf.length];
+  offsets.forEach((value,i)=>view.setBigUint64(8+i*8,BigInt(value),true));
+  const archive = Buffer.concat([header,rootPage,leaf,compressed]);
+  let getTile, removed, reads = 0, fallback;
+  const reader = buildingProtocol({addProtocol:(_,f)=>{getTile=f;},removeProtocol:id=>{removed=id;}},()=>'/osm/{z}/{x}/{y}');
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    if (url.includes('catalog.json')) return Response.json({latest:'2026-11-18.0'});
+    if (url.startsWith('/osm/')) { fallback=url; return new Response(payload); }
+    const [,a,b] = /bytes=(\d+)-(\d+)/.exec(options.headers.Range);
+    reads++;
+    return new Response(archive.subarray(+a,+b+1),{status:206});
+  });
+  const get = async y => new Uint8Array((await getTile({url:reader.url.replace('{z}',1).replace('{x}',0).replace('{y}',y)},new AbortController())).data);
+  try {
+    assert.deepEqual(await get(0),payload);
+    assert.equal(reads,4);
+    assert.deepEqual(await get(0),payload);
+    assert.equal(reads,5,'only the MVT payload is read again');
+    assert.deepEqual(await get(1),payload);
+    assert.equal(fallback,'/osm/1/0/1');
+  } finally { reader.destroy(); }
+  assert.ok(reader.url.startsWith(removed+'://'));
 });

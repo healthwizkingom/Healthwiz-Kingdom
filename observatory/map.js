@@ -277,6 +277,7 @@ export function createMap(opts) {
     st.setProperty('--rain', L ? L.rain : 0);
     skyEl.classList.toggle('wet', !!(L && L.rain)); skyEl.classList.toggle('still', !!opts.reduced());
     if (models && models.light) models.light(L);
+    if (L) avatar?.light?.({ az:L.light.position[1],alt:90-L.light.position[2],night:skySt.tod === 'night' ? 1 : 0 });
   }
   /** The Layers panel: hide or show the markers, landmarks, labels, contours, paths and the decorative effects. */
   const PATH_LAYERS = ['walk', 'walk-glow', 'walkpost', 'walkroof', 'lanterns'], EFFECT_LAYERS = ['campus-glow', 'water-glow', 'zone-edge-glow', 'bglow', 'lanterns'];
@@ -486,7 +487,7 @@ export function createMap(opts) {
     import('./avatar.js').then(mod => {
       if (gone || avatarUrl !== url) return;
       avatar = mod.createAvatarLayer({ ML, url, heightAt: terrain.heightAt, terrainOn: () => terrOn, reduced: opts.reduced, mode: () => mode,
-        onReady: () => { if (gone || avatarUrl !== url) return; if (mePos) { avatar.moveTo(mePos.lng, mePos.lat, true); avatar.show(true); if (meMk) { meMk.remove(); meMk = null; } } },
+        onReady: () => { if (gone || avatarUrl !== url) return; if (skyNow) applySky(); if (mePos) { avatar.moveTo(mePos.lng, mePos.lat, true); avatar.show(true); if (meMk) { meMk.remove(); meMk = null; } } },
         onError: e => { console.warn('[avatar] the character could not load; the dot shows the position.', e && e.message); avatar = 'failed'; } });
       map.addLayer(avatar); // on top of everything, like a game avatar
     }).catch(e => { console.warn('[avatar]', e && e.message); avatar = 'failed'; });
@@ -642,7 +643,7 @@ export function createMap(opts) {
       if (!f) { if (meMk) { meMk.remove(); meMk = null; } if (avatar && avatar.show) avatar.show(false); return; }
       if (url) loadAvatar(url);
       const live = avatar && avatar.ready;
-      if (live) { avatar.moveTo(f.lng, f.lat, jump); avatar.show(true); }
+      if (live) { avatar.moveTo(f.lng, f.lat, jump, f); avatar.show(true); }
       if (live) { if (meMk) { meMk.remove(); meMk = null; } return; }
       if (!meMk) { const el = document.createElement('div'); el.className = 'mydot'; el.setAttribute('role', 'img'); meMk = new ML.Marker({ element: el, anchor: 'center', opacityWhenCovered: '1' }); }
       meMk.setLngLat([f.lng, f.lat]).addTo(map); // then the label: MapLibre sets its own on the element
