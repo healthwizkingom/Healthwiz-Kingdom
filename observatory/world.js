@@ -81,7 +81,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   const reduced = () => HWUI.reduced();
   let following = false, lighting, contourTimer;
   const mode = () => HWCampus.state.mode;
-  const buildings = buildingProtocol(ML,() => map.getSource('buildings')?.tiles?.[0]);
+  const buildings = buildingProtocol(ML,() => ready ? map.getSource('buildings')?.tiles?.[0] : undefined);
   let skyLighting;
   const createCampus = () => worldCampus(map,ML,{in3D:() => in3D,lighting:() => skyLighting});
   let campus = createCampus();
@@ -92,8 +92,9 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     if (performanceMode || contourTimer || !ready || gone || !active || contextLost) return;
     contourTimer = setTimeout(() => {
       contourTimer = null;
+      if (!ready || !active || contextLost || map.isMoving()) return;
       const source = map.getSource('world-isolines');
-      if (source && active && !contextLost && !map.isMoving()) source.setData(in3D && map.getTerrain() && map.getZoom() >= 12 ?
+      if (source) source.setData(in3D && map.getTerrain() && map.getZoom() >= 12 ?
         terrainContours(map.getBounds(),point => map.queryTerrainElevation(point),map.getZoom()) : empty());
     },250);
   }
@@ -243,6 +244,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     }
   }
   function updateGrid() {
+    if (!ready) return;
     const source = map.getSource('world-grid');
     if (!source) return;
     const cells = [];
@@ -316,6 +318,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     if (gone || contextLost) return;
     contextLost=true;
     ready=false;
+    clearTimeout(contourTimer);
+    contourTimer=null;
     ++styleVersion;
     recoveryAvatar=avatarFix && {fix:avatarFix,path:avatarPath};
     stopLayer?.pause(true);
@@ -362,7 +366,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   window.addEventListener('offline',connectivity);
   map.on('sourcedata', e => {
     if (e.sourceId==='world-elevation' && e.tile?.state==='loaded') stopLayer?.terrainChanged();
-    if (gone || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded') return;
+    if (gone || !ready || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded') return;
     if (map.getLayer('base') && map.getLayoutProperty('base','visibility') !== 'none') {
       map.setLayoutProperty('base','visibility','none');
       map.setLayoutProperty('world-vector-ground','visibility','visible');
@@ -450,6 +454,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     },
     set3D(on) {
       in3D = on;
+      if (!ready) return;
       for (const id of ['world-buildings','world-building-parts','world-contours']) {
         if (map.getLayer(id)) map.setLayoutProperty(id,'visibility',on ? 'visible' : 'none');
       }
@@ -486,7 +491,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       gridOn = on;
       if (!on) {
         gridCell = '';
-        if (map.getLayer('world-grid-selection')) map.setFilter('world-grid-selection', ['==',['get','key'],'']);
+        if (ready && map.getLayer('world-grid-selection')) map.setFilter('world-grid-selection', ['==',['get','key'],'']);
       }
       updateGrid();
     },
