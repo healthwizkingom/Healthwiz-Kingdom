@@ -2,7 +2,7 @@
 // as the campus view. Load them only when the campus enters a street-level view.
 export function worldCampus(map, ML, { in3D, lighting }) {
   const source = 'world-campus', center = [100.5385,5.3505];
-  let closed = false, loading = false, model;
+  let closed = false, loading = false, model, modelTerrain;
   const visible = () => {
     if (map.getZoom() < 14) return false;
     const b = map.getBounds(), shift = 360*Math.round((map.getCenter().lng-center[0])/360);
@@ -20,6 +20,7 @@ export function worldCampus(map, ML, { in3D, lighting }) {
   }
   async function update() {
     if (closed) return;
+    if (model?.ready && modelTerrain !== !!map.getTerrain()) { modelTerrain=!!map.getTerrain(); model.replace(); }
     sync();
     if (!visible()) return;
     if (!map.getSource(source)) {
@@ -46,7 +47,7 @@ export function worldCampus(map, ML, { in3D, lighting }) {
       url:new URL('../assets/models/campus-realistic.glb',import.meta.url).href,
       propsUrl:new URL('../assets/models/campus-props-realistic.glb',import.meta.url).href,
       heightAt:(lng,lat) => map.queryTerrainElevation([lng,lat]) ?? map.queryTerrainElevation(center) ?? 0,
-      terrainOn:() => !!map.getTerrain(),quality:() => 'low',sky:lighting,
+      terrainOn:() => !!map.getTerrain(),shadows:false,quality:() => 'low',sky:lighting,
       onReady:() => { if (!closed) sync(); }});
     map.addLayer(model,'cluster');
     sync();

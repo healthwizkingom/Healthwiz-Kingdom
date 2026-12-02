@@ -3,7 +3,7 @@ import { worldCampus } from './world-campus.js';
 import { buildingProtocol } from './building-tiles.js';
 import { worldAtmosphere } from './world-atmosphere.js';
 import { terrainContours } from './world-contours.js';
-import { addWorldScenery, addWorldStars, planetUrl, offlinePlanet, worldCanopies, worldLight, worldSky } from './world-scenery.js';
+import { addWorldScenery, addWorldStars, planetUrl, offlinePlanet, worldLight, worldSky } from './world-scenery.js';
 
 const empty = () => ({ type: 'FeatureCollection', features: [] });
 const colours = { 1:'#7ee07c', 2:'#f6c94f', 3:'#ff7b6e', 4:'#c69df5' };
@@ -44,53 +44,57 @@ function tileFeature(x, y) {
 export function createWorld({ container, browse, select, basemap, gridStatus, explorationStatus, photoFor }) {
   const ML = window.maplibregl;
   const performanceMode = document.documentElement.classList.contains('hw-q-performance');
+  const mobile = matchMedia('(pointer: coarse), (max-width: 600px)').matches;
   const fitGlobe = () => overviewZoom + Math.log2(Math.min(1, Math.max(240, Math.min(container.clientWidth, container.clientHeight)) / 480));
+  const baseStyle = () => ({
+    version: 8,
+    projection: { type: 'globe' },
+    sky: worldSky(!performanceMode),
+    light: worldLight,
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: {
+      stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: individualStopZoom - 1 }
+    },
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#29395c' } },
+      { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
+        paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } }
+    ]
+  });
   const map = new ML.Map({
     container, center: [100.5385, 5.3505], zoom: fitGlobe(),
     maxZoom: 19, maxPitch: 65, dragRotate: true, pitchWithRotate: true, touchPitch: true,
-    pixelRatio: performanceMode ? 1 : Math.min(devicePixelRatio || 1, 1.5),
-    antialias: !performanceMode, fadeDuration: 0, attributionControl: { compact:true },
-    style: {
-      version: 8,
-      projection: { type: 'globe' },
-      sky: worldSky(!performanceMode),
-      light: worldLight,
-      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: {
-        stairs: { type: 'geojson', data: empty(), cluster: true, clusterRadius: 32, clusterMaxZoom: individualStopZoom - 1 }
-      },
-      layers: [
-        { id: 'background', type: 'background', paint: { 'background-color': '#29395c' } },
-        { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
-          paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } }
-      ]
-    }
+    pixelRatio: performanceMode ? 1 : Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5),
+    maxTileCacheSize: mobile ? 24 : 30, canvasContextAttributes:{antialias:false},
+    fadeDuration: 0, attributionControl: { compact:true },
+    style:baseStyle()
   });
   addWorldStars(container);
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
-  let ready = false, gone = false, rows = [], lastData;
-  let avatar, avatarMarker, avatarFix, avatarVersion = 0;
+  let ready = false, gone = false, active = true, contextLost = false, rows = [], lastData;
+  let avatar, avatarMarker, avatarFix, avatarPath, recoveryAvatar, avatarVersion = 0;
+  let stopLayer, loadingStops, stopChooser, visibleKey, styleVersion=0, questRoute;
   let in3D = true, terrainFailed = false, closeView = false;
   let gridOn = false, gridCell = '', gridBounds = '';
-  let canopyTimer, canopySignature = '';
   const altitude = (lng, lat) => map.queryTerrainElevation([lng,lat]) || 0;
-  let slowFrames=0, constrained=false, frameAt=0;
-  const reduced = () => constrained || matchMedia('(prefers-reduced-motion: reduce)').matches ||
-    /\bhw-(still|q-performance)\b/.test(document.documentElement.className);
+  const reduced = () => HWUI.reduced();
   let following = false, lighting, contourTimer;
   const mode = () => HWCampus.state.mode;
-  const buildings = buildingProtocol(ML,() => map.getSource('buildings')?.tiles?.[0]);
+  const buildings = buildingProtocol(ML,() => ready ? map.getSource('buildings')?.tiles?.[0] : undefined);
   let skyLighting;
-  const campus = worldCampus(map,ML,{in3D:() => in3D,lighting:() => skyLighting});
-  const atmosphere = worldAtmosphere(map,container,{ mode,reduced,performanceMode,position:() => avatarFix,
-    illuminate(value,palette) { lighting = value; skyLighting = palette; avatar?.light(value); campus.light(); } });
+  const createCampus = () => worldCampus(map,ML,{in3D:() => in3D,lighting:() => skyLighting});
+  let campus = createCampus();
+  const createAtmosphere = () => worldAtmosphere(map,{ mode,performanceMode,active:()=>active && !contextLost,position:() => avatarFix,
+    illuminate(value,palette) { lighting = value; skyLighting = palette; avatar?.light(value); campus.light(); stopLayer?.night(value.night>.5); } });
+  let atmosphere = createAtmosphere();
   function scheduleContours() {
-    if (performanceMode || contourTimer || !ready || gone) return;
+    if (performanceMode || contourTimer || !ready || gone || !active || contextLost) return;
     contourTimer = setTimeout(() => {
       contourTimer = null;
+      if (!ready || !active || contextLost || map.isMoving()) return;
       const source = map.getSource('world-isolines');
-      if (source && !map.isMoving()) source.setData(in3D && map.getTerrain() && map.getZoom() >= 12 ?
+      if (source) source.setData(in3D && map.getTerrain() && map.getZoom() >= 12 ?
         terrainContours(map.getBounds(),point => map.queryTerrainElevation(point),map.getZoom()) : empty());
     },250);
   }
@@ -98,7 +102,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   function hideAvatar() {
     ++avatarVersion;
     following = false;
-    avatarFix = null;
+    avatarFix = avatarPath = null;
     container.classList.remove('world-avatar-ready');
     avatar?.show(false);
     avatarMarker?.remove();
@@ -106,6 +110,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   }
 
   async function showAvatar(lng, lat, path, fix = {}) {
+    if (!active || contextLost) return;
+    avatarPath=path;
     const version = ++avatarVersion;
     const first = !avatarFix;
     avatarFix = { ...fix,lng,lat,time:Date.now() };
@@ -145,7 +151,6 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       avatar.show(true);
     } catch (_) { /* The position marker remains usable. */ }
   }
-  let stopLayer, loadingStops, stopChooser, visibleKey;
   const photos = new Map();
   const unsubscribeMotion = HWEvents.on('motion:changed', () => {
     stopLayer?.replace();
@@ -169,7 +174,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     stopChooser=new ML.Popup({offset:38,maxWidth:'220px'}).setLngLat([hits[0].lng,hits[0].lat]).setDOMContent(list).addTo(map);
   }
   function visibleStops() {
-    if (!ready || gone) return;
+    if (!ready || gone || !active || contextLost) return;
     const clustered = map.getZoom() < individualStopZoom && rows.length > 1;
     if (clustered && !map.isSourceLoaded('stairs')) return;
     const unclustered = clustered
@@ -188,13 +193,19 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     }
     if (!stopLayer) {
       if (!visible.length || loadingStops) return;
+      const version=styleVersion;
       loadingStops = import('./stops3d.js').then(({createStopLayer})=>{
-        if (gone) return;
+        if (gone || version!==styleVersion) return;
         stopLayer=createStopLayer({ML,colours,url:new URL('../assets/models/heart-stop.glb',import.meta.url).href,
           floating:true,glowStrength:.32,heightAt:altitude,terrainOn:()=>!!map.getTerrain(),
           shown:()=>true,motion:()=>!reduced(),ambient:()=>!performanceMode,night:()=>lighting?.night>.5,
+          inRange:stop=>{
+            const viewer=avatarFix || map.getCenter();
+            return (avatarFix || map.getZoom()>=15) && HWGps.dist(viewer.lat,viewer.lng,stop.lat,stop.lng)<180;
+          },
           onError:()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');}});
         map.addLayer(stopLayer);
+        stopLayer.pause(!active || contextLost);
         visibleStops();
       }).catch(()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');});
       return;
@@ -222,34 +233,18 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       });
     }
   }
-  const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
+  const refresh = () => { if (ready && !gone && active && !contextLost) browse(viewport(map.getBounds())); };
   function updateTerrain() {
-    if (gone || !ready || !map.getSource('world-elevation')) return;
-    const enable = in3D && navigator.onLine && !terrainFailed && map.getZoom() >= detailZoom;
+    if (gone || !active || contextLost || !ready || !map.getSource('world-elevation')) return;
+    const enable = in3D && navigator.onLine && !terrainFailed && map.getZoom() >= 14;
     if (map.getLayer('world-relief')) map.setLayoutProperty('world-relief','visibility',in3D && navigator.onLine && !terrainFailed ? 'visible' : 'none');
     if (enable !== !!map.getTerrain()) {
       map.setTerrain(enable ? { source:'world-elevation', exaggeration:1 } : null);
+      stopLayer?.terrainChanged();
     }
   }
-  function scheduleCanopies() {
-    if (performanceMode || gone || canopyTimer !== undefined) return;
-    canopyTimer = setTimeout(() => {
-      canopyTimer = undefined;
-      const source = map.getSource('world-canopies');
-      if (!source) return;
-      const drawTrees = in3D && map.getZoom() >= 15;
-      const data = drawTrees ? worldCanopies([
-        ...map.querySourceFeatures('buildings', { sourceLayer:'park' }),
-        ...map.querySourceFeatures('buildings', { sourceLayer:'landcover', filter:['==',['get','class'],'wood'] })
-      ],map.getCenter(),map.getBounds()) : empty();
-      const signature = JSON.stringify(data);
-      if (signature !== canopySignature) {
-        canopySignature = signature;
-        source.setData(data);
-      }
-    },120);
-  }
   function updateGrid() {
+    if (!ready) return;
     const source = map.getSource('world-grid');
     if (!source) return;
     const cells = [];
@@ -280,35 +275,25 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     closeView = close;
     avatar?.show(close && !!avatarFix);
     if (!in3D) return;
-    const pitch = close ? 52 : 0;
+    const pitch = close ? 55 : 0;
     if (Math.abs(map.getPitch() - pitch) <= 1) return;
     map.easeTo({ pitch, duration: reduced() ? 0 : 280 });
     return true;
   }
   map.on('moveend', () => {
-    if (!ready || gone || updateView()) return;
+    if (!ready || gone || !active || contextLost || updateView()) return;
     updateTerrain();
     updateGrid();
     showTerritory(map);
     scheduleContours();
     atmosphere.update();
     campus.update();
-    scheduleCanopies();
     refresh();
   });
   let lastVisibilityCheck = 0;
   map.on('render', () => {
-    const now = performance.now(), elapsed=now-frameAt;
-    frameAt=now;
-    if (!constrained && !document.hidden && map.isMoving()) {
-      slowFrames = elapsed>34 && elapsed<250 ? slowFrames+1 : 0;
-      if (slowFrames>=12) {
-        constrained=true;
-        if(map.getLayer('world-shadows')) map.setLayoutProperty('world-shadows','visibility','none');
-        stopLayer?.replace();
-        atmosphere.update();
-      }
-    }
+    if (!active || contextLost || document.hidden) return;
+    const now = performance.now();
     if (now - lastVisibilityCheck >= 100) {
       lastVisibilityCheck = now;
       visibleStops();
@@ -327,8 +312,37 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     map.setLayoutProperty('world-vector-ground','visibility','none');
     map.setLayoutProperty('base','visibility','visible');
   }
-  map.on('error', e => {
+  // Clear the invalid GPU objects while the context is still lost. MapLibre
+  // keeps the camera and canvas; context restoration builds fresh layers.
+  map.on('webglcontextlost', () => {
+    if (gone || contextLost) return;
+    contextLost=true;
+    ready=false;
+    clearTimeout(contourTimer);
+    contourTimer=null;
+    ++styleVersion;
+    recoveryAvatar=avatarFix && {fix:avatarFix,path:avatarPath};
+    stopLayer?.pause(true);
+    hideAvatar();
+    map.stop();
+    if (map.getTerrain()) map.setTerrain(null);
+    campus.destroy();
+    atmosphere.destroy();
+    stopChooser?.remove();
+    map.setStyle(null);
+    stopLayer=loadingStops=avatar=visibleKey=lastData=null;
+    gridBounds='';
+    basemap('Graphics paused. Waiting for the map to recover.');
+  });
+  map.on('webglcontextrestored', () => {
     if (gone) return;
+    contextLost=false;
+    campus=createCampus();
+    atmosphere=createAtmosphere();
+    map.setStyle(baseStyle());
+  });
+  map.on('error', e => {
+    if (gone || contextLost) return;
     if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; }
     if (e.sourceId === 'buildings' && navigator.onLine) {
       if (map.getLayer('world-vector-ground')) showRasterFallback();
@@ -351,20 +365,18 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   window.addEventListener('online',connectivity);
   window.addEventListener('offline',connectivity);
   map.on('sourcedata', e => {
-    if (!gone && e.sourceId === 'world-elevation' && e.tile?.state === 'loaded') scheduleContours();
-    if (gone || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded') return;
-    scheduleCanopies();
+    if (e.sourceId==='world-elevation' && e.tile?.state==='loaded') stopLayer?.terrainChanged();
+    if (gone || !ready || e.sourceId !== 'buildings' || e.tile?.state !== 'loaded') return;
     if (map.getLayer('base') && map.getLayoutProperty('base','visibility') !== 'none') {
       map.setLayoutProperty('base','visibility','none');
       map.setLayoutProperty('world-vector-ground','visibility','visible');
       basemap('');
     }
   });
-  map.on('load', () => {
+  map.on('style.load', () => {
     if (gone) return;
-    if (!in3D) map.setProjection({ type:'mercator' });
     ready = true;
-    refresh();
+    basemap('');
     addWorldScenery(map,{ in3D, performanceMode,buildingUrl:buildings.url });
     addExploration(map);
     explorationStatus?.(explored());
@@ -380,6 +392,14 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       paint:{ 'line-color':'#675c9f', 'line-width':1.3, 'line-opacity':0.85 }
     }, 'cluster');
     updateGrid();
+    if (questRoute) drawLoop(questRoute);
+    if (recoveryAvatar && active) {
+      const {fix,path}=recoveryAvatar;
+      showAvatar(fix.lng,fix.lat,path,fix);
+    }
+    recoveryAvatar=null;
+    campus.update();
+    refresh();
   });
   map.on('click', e => {
     if (!ready || gone) return;
@@ -404,13 +424,17 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       if (!gone) map.jumpTo({ center: feature.geometry.coordinates, zoom });
     } catch (_) { /* The viewport may have changed before expansion. */ }
   });
+  function drawLoop(route) {
+    const data={type:'Feature',properties:{},geometry:{type:'LineString',coordinates:route.line}};
+    if(map.getSource('quest')) map.getSource('quest').setData(data);
+    else {map.addSource('quest',{type:'geojson',data});map.addLayer({id:'quest-path',type:'line',source:'quest',paint:{'line-width':4,'line-color':'#8053b4'}},'cluster');}
+  }
   return {
     map, refresh,visit,inMalaysia,
     loop:(km,signal)=>walkingLoop(avatarFix,km,map,signal),
     showLoop(route) {
-      const data={type:'Feature',properties:{},geometry:{type:'LineString',coordinates:route.line}};
-      if(map.getSource('quest')) map.getSource('quest').setData(data);
-      else {map.addSource('quest',{type:'geojson',data});map.addLayer({id:'quest-path',type:'line',source:'quest',paint:{'line-width':4,'line-color':'#8053b4'}},'cluster');}
+      questRoute=route;
+      if (ready) drawLoop(route);
       const bounds=new ML.LngLatBounds();
       route.line.forEach(p=>bounds.extend(p));
       following=false;
@@ -430,14 +454,32 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     },
     set3D(on) {
       in3D = on;
-      if (ready) map.setProjection({ type:on ? 'globe' : 'mercator' });
-      for (const layer of ['world-buildings','world-building-parts','world-rooftops','world-part-rooftops','world-shadows','world-trees','world-contours']) {
-        if (map.getLayer(layer)) map.setLayoutProperty(layer,'visibility',on && !(layer==='world-shadows' && constrained) ? 'visible' : 'none');
+      if (!ready) return;
+      for (const id of ['world-buildings','world-building-parts','world-contours']) {
+        if (map.getLayer(id)) map.setLayoutProperty(id,'visibility',on ? 'visible' : 'none');
       }
       updateTerrain();
-      campus.update();
-      scheduleCanopies();
-      map.easeTo({ pitch: on && closeView ? 52 : 0, bearing: on ? map.getBearing() : 0, duration: reduced() ? 0 : 280 });
+      if (ready && active && !contextLost) campus.update();
+      map.jumpTo({pitch:on && map.getZoom()>=detailZoom ? 55 : 0,bearing:on ? map.getBearing() : 0});
+    },
+    setActive(on) {
+      if (active===on || gone) return;
+      active=on;
+      stopLayer?.pause(!active || contextLost);
+      if (!on) {
+        clearTimeout(contourTimer);
+        contourTimer=null;
+        hideAvatar();
+        map.stop();
+        return;
+      }
+      if (contextLost) return;
+      map.resize();
+      updateTerrain();
+      if (ready) campus.update();
+      atmosphere.update();
+      refresh();
+      map.triggerRepaint();
     },
     setMode() { campus.update(); atmosphere.update(); avatar?.setMode(mode()); if (lighting) avatar?.light(lighting); },
     releaseFollow() { following = false; },
@@ -449,13 +491,13 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       gridOn = on;
       if (!on) {
         gridCell = '';
-        if (map.getLayer('world-grid-selection')) map.setFilter('world-grid-selection', ['==',['get','key'],'']);
+        if (ready && map.getLayer('world-grid-selection')) map.setFilter('world-grid-selection', ['==',['get','key'],'']);
       }
       updateGrid();
     },
     show(stops) {
       rows = stops;
-      if (!ready) return;
+      if (!ready || !active || contextLost) return;
       const data = { ...empty(), features: rows.map(row => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [row.lng,row.lat] },
         properties: { id: row.id }
@@ -477,7 +519,6 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       buildings.destroy();
       window.removeEventListener('online',connectivity);
       window.removeEventListener('offline',connectivity);
-      clearTimeout(canopyTimer);
       hideAvatar();
       stopChooser?.remove();
       photos.clear();

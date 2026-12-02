@@ -14,9 +14,8 @@
 //     and the stop's own start offset, so a frame costs no JavaScript per stop beyond its place on the map;
 //   * about 1,400 triangles a stop, every stop an instance of the same three meshes (three per difficulty for the tinted
 //     ones, one white): about 13 draw calls for all of them, however many stops there are;
-//   * the map must redraw for anything to move, and a redraw is the whole 3D scene, so the animation redraws it 15 times a
-//     second at most while the map is on screen and the page is visible. Reduced motion and still mode hold the 3D heart
-//     in place. The campus animation also pauses in Performance mode or when frames stay slow.
+//   * idle redraws are capped at 26 fps in World and 15 fps on campus, while the map is visible. Reduced motion
+//     holds the heart in place. The campus animation also pauses in Performance mode or when frames stay slow.
 // Campus HTML markers keep the labels and selection rings. On the world map the
 // model's animated pose drives ray-picking, and the results list supports keyboard access.
 // The glow: a soft halo around the disc (always turned to the viewer) and a pool of light on the ground under it, both in the
@@ -26,6 +25,7 @@ import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 
 const PX = 76; // the stop's height on screen (px), the same for every stop
 const DISC_Y = .66; // the disc's centre, as a fraction of the model's height (tools/art/make_pokestop_glb.py)
+const WORLD_TICK = 1000/26; // cap idle repaints without tying the animation to the frame count
 const TICK = 66; // ms between redraws while a stop animates (15 a second)
 const SLOW = 150; // ms between frames above which the map cannot keep up with the animation
 
@@ -42,8 +42,9 @@ mat3 hwAxis(vec3 k, float a) { float c = cos(a), s = sin(a), t = 1. - c;
   return mat3(t*k.x*k.x + c, t*k.x*k.y + s*k.z, t*k.x*k.z - s*k.y, t*k.x*k.y - s*k.z, t*k.y*k.y + c, t*k.y*k.z + s*k.x, t*k.x*k.z + s*k.y, t*k.y*k.z - s*k.x, t*k.z*k.z + c); }
 void hwAnim(inout vec3 p, inout vec3 n) {
   const vec3 C = vec3(0., ${DISC_Y}, 0.);
-  bool on = aAnim > .5;
-  float f = on ? mod(uTime * 24. + aPhase * 240., 240.) + 1. : 130.;
+  // 0: still heart. 1: KMKU timeline. 2: resting prism.
+  bool on = aAnim > .5 && aAnim < 1.5;
+  float f = on ? mod(uTime * 24. + aPhase * 240., 240.) + 1. : (aAnim > 1.5 ? 1. : 130.);
   float fadeOut = 1. - hwS(217., 241., f);                 // 217-241: everything reverses to the prism
   if (aPart < .5) {                                         // the body: tumbles, flattens (50-90) into the disc
     float w = hwS(50., 90., f) * fadeOut;
@@ -71,6 +72,27 @@ export function createStopLayer(opts) {
   const photoFront = new THREE.Matrix4().makeTranslation(0, DISC_Y, .098);
   const photoBack = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, DISC_Y, -.098);
   let pickGeometry, pickMesh;
+  const pickRotation = new THREE.Euler(0,0,0,'ZYX');
+  const pickVertex = new THREE.Vector3(), pickDisc = new THREE.Vector3();
+  const pickCenter = new THREE.Vector3(0,DISC_Y,0);
+  function smooth(start,end,value) {
+    const t = Math.max(0,Math.min(1,(value-start)/(end-start)));
+    return t*t*(3-2*t);
+  }
+  // Match HEAD's body morph for hit tests. This work runs only after a tap.
+  function posePickGeometry(frame) {
+    const fade = 1-smooth(217,241,frame);
+    const morph = smooth(50,90,frame)*fade;
+    const turn = frame<150 ? smooth(1,88,frame) : fade;
+    pickRotation.set(turn*6.2832,turn*12.5664,turn*6.2832);
+    const position=pickGeometry.getAttribute('position');
+    const body=geos.body.getAttribute('position'), disc=geos.body.getAttribute('aDisc');
+    for(let i=0;i<position.count;i++){
+      pickVertex.fromBufferAttribute(body,i).lerp(pickDisc.fromBufferAttribute(disc,i),morph)
+        .sub(pickCenter).applyEuler(pickRotation).add(pickCenter);
+      position.setXYZ(i,pickVertex.x,pickVertex.y,pickVertex.z);
+    }
+  }
   const raycaster = new THREE.Raycaster(), near = new THREE.Vector3(), far = new THREE.Vector3();
   const discPoint = new THREE.Vector3();
   function disposePhoto(entry) {
@@ -128,7 +150,9 @@ export function createStopLayer(opts) {
   let glowTex = null, glowM = {}, poolM = {};
   let renderer, scene, camera, map = null, geos = null, mats = {}, whiteM = null, list = [], sel = null, loaded = false, timer = null, hemi, key;
   let built = null; // the instanced meshes: {body: {1,2,3}, tint: {1,2,3}, white, halo: {1,2,3}, pool: {1,2,3}}
-  let onScreen = true, gaveUp = false, lastRender = 0, slow = 0, fast = 0;
+  let terrainVersion=0;
+  let paused = false, onScreen = true, gaveUp = false, lastRender = 0, slow = 0, fast = 0;
+  let animationTime = 0, activeSince = null;
   const t0 = performance.now(), U = { uTime: { value: 0 }, hold: null }; // hold: a time in seconds that stops the clock (tests and screenshots)
   const patch = mt => {
     mt.onBeforeCompile = sh => {
@@ -160,29 +184,66 @@ export function createStopLayer(opts) {
     g.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, count)), 1));
     return g;
   }
+  function disposeInstances(mesh) {
+    if (!mesh) return;
+    scene.remove(mesh);
+    if (mesh.geometry!==QUAD) mesh.geometry.dispose();
+    mesh.dispose();
+  }
+  function ensureInstances(mesh, geometry, material, count, order=0) {
+    if (!mesh || mesh.instanceMatrix.count<count) {
+      disposeInstances(mesh);
+      const size=2**Math.ceil(Math.log2(Math.max(1,count)));
+      mesh=new THREE.InstancedMesh(geometry===QUAD ? QUAD : withInstances(geometry,size),material,size);
+      mesh.frustumCulled=false;
+      mesh.renderOrder=order;
+      scene.add(mesh);
+    }
+    mesh.count=count;
+    return mesh;
+  }
+  function animatedParts(stop) {
+    return [[built.body[stop.cat],stop.i],[built.tint[stop.cat],stop.i],[built.white,stop.gi]];
+  }
+  function writeAnimation(stop,phase,state) {
+    for (const [mesh,index] of animatedParts(stop)) {
+      mesh.geometry.attributes.aPhase.array[index]=phase;
+      mesh.geometry.attributes.aAnim.array[index]=state;
+    }
+  }
   function build() {
-    if (built) { for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { scene.remove(m); m.geometry !== QUAD && m.geometry.dispose(); m.dispose(); }); scene.remove(built.white); built.white.geometry.dispose(); built.white.dispose(); }
-    const n = Object.fromEntries(Object.keys(opts.colours).map(c => [c,0]));
-    list.forEach((s, gi) => { s.cat = n[s.cat] != null ? s.cat : 2; s.i = n[s.cat]++; s.gi = gi; s.g = new THREE.Object3D(); s.phase = (s.lng * 9173 + s.lat * 7919) % (2 * Math.PI); });
-    const inst = (geo, mat, count, order) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, count)); m.count = count; m.frustumCulled = false; m.renderOrder = order || 0; scene.add(m); return m; };
-    built = { body: {}, tint: {}, halo: {}, pool: {}, white: inst(withInstances(geos.white, list.length), whiteM, list.length) };
-    for (const c of Object.keys(opts.colours)) {
-      built.body[c] = inst(withInstances(geos.body, n[c]), mats[c], n[c]);
-      built.tint[c] = inst(withInstances(geos.tint, n[c]), mats[c], n[c]);
-      built.halo[c] = inst(QUAD, glowM[c], n[c], 2);
-      built.pool[c] = inst(QUAD, poolM[c], n[c], 1);
+    const counts=Object.fromEntries(Object.keys(opts.colours).map(color=>[color,0]));
+    list.forEach((stop,index)=>{
+      if (counts[stop.cat]==null) stop.cat=2;
+      stop.i=counts[stop.cat]++;
+      stop.gi=index;
+      stop.g ||= new THREE.Object3D();
+      stop.phase=(stop.lng*9173+stop.lat*7919)%(2*Math.PI);
+    });
+    built ||= {body:{},tint:{},halo:{},pool:{}};
+    built.white=ensureInstances(built.white,geos.white,whiteM,list.length);
+    for (const color of Object.keys(counts)) {
+      const count=counts[color];
+      built.body[color]=ensureInstances(built.body[color],geos.body,mats[color],count);
+      built.tint[color]=ensureInstances(built.tint[color],geos.tint,mats[color],count);
+      built.halo[color]=ensureInstances(built.halo[color],QUAD,glowM[color],count,2);
+      built.pool[color]=ensureInstances(built.pool[color],QUAD,poolM[color],count,1);
     }
-    for (const s of list) { // each stop starts its loop at a different moment
-      const ph = s.phase / (2 * Math.PI);
-      built.body[s.cat].geometry.attributes.aPhase.array[s.i] = ph; built.tint[s.cat].geometry.attributes.aPhase.array[s.i] = ph; built.white.geometry.attributes.aPhase.array[s.gi] = ph;
+    for (const stop of list) {
+      writeAnimation(stop,opts.floating ? -(stop.activatedAt || 0)/10 : stop.phase/(2*Math.PI),stop.animState || 0);
     }
-    for (const g of [built.body, built.tint]) Object.values(g).forEach(m => { m.geometry.attributes.aPhase.needsUpdate = true; });
-    built.white.geometry.attributes.aPhase.needsUpdate = true;
+    updateAnimationAttributes();
     place(); animate();
+  }
+  function updateAnimationAttributes() {
+    for (const mesh of [...Object.values(built.body),...Object.values(built.tint),built.white]) {
+      mesh.geometry.attributes.aPhase.needsUpdate=true;
+      mesh.geometry.attributes.aAnim.needsUpdate=true;
+    }
   }
   /** Which stops play the loop now: the selected one, and the rest while the ambient animation is allowed and has not given up. */
   function animate() {
-    if (!built) return;
+    if (!built || opts.floating) return;
     const ambient = loaded && opts.motion() && opts.ambient() && !gaveUp;
     for (const s of list) {
       const on = !opts.floating && loaded && opts.motion() && (ambient || s.key === sel) ? 1 : 0;
@@ -223,9 +284,16 @@ export function createStopLayer(opts) {
   // the page visible. If the frames come slower than SLOW for a couple of seconds the ambient animation stops (the selected one
   // keeps playing) rather than make the page lag.
   function loop() {
-    const want = loaded && (!opts.floating || list.length > 0) && opts.motion() && onScreen && !document.hidden &&
-      (!!sel || (opts.ambient() && !gaveUp));
-    if (want && !timer) { slow = fast = 0; lastRender = 0; timer = setInterval(() => map && map.triggerRepaint(), TICK); }
+    const want = loaded && (!opts.floating || list.length > 0) && opts.motion() && onScreen && !document.hidden && !paused &&
+      (opts.floating || !!sel || (opts.ambient() && !gaveUp));
+    if (opts.floating) {
+      if (want && activeSince===null) activeSince=performance.now();
+      if (!want && activeSince!==null) {
+        animationTime+=performance.now()-activeSince;
+        activeSince=null;
+      }
+    }
+    if (want && !timer) { slow = fast = 0; lastRender = 0; timer = setInterval(() => { if (map && (!opts.floating || !map.isMoving())) map.triggerRepaint(); }, opts.floating ? WORLD_TICK : TICK); }
     else if (!want && timer) { clearInterval(timer); timer = null; }
     animate();
   }
@@ -252,7 +320,10 @@ export function createStopLayer(opts) {
         geos = { body: prep(b), tint: prep(t), white: prep(w) };
         if (opts.floating) {
           pickGeometry = geos.body.clone();
-          pickGeometry.setAttribute('position', geos.body.getAttribute('aDisc'));
+          // The same tight bounding sphere covers both the prism and the disc,
+          // including their rotation around the model center.
+          pickGeometry.boundingBox=null;
+          pickGeometry.boundingSphere = new THREE.Sphere(pickCenter.clone(),.4);
           pickMesh = new THREE.Mesh(pickGeometry,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
         }
         glowTex = glowTexture();
@@ -265,14 +336,15 @@ export function createStopLayer(opts) {
       }, undefined, e => opts.onError && opts.onError(e));
     },
     render(gl, { defaultProjectionData }) {
-      if (!loaded || !list.length || !built || (!opts.floating && defaultProjectionData.projectionTransition > 0)) return;
+      if (paused || !loaded || !list.length || !built || (!opts.floating && defaultProjectionData.projectionTransition > 0)) return;
       const now = performance.now();
       if (!opts.floating && timer && lastRender && U.hold == null) { // the campus animation pauses when frames stay slow
         const dt = now - lastRender;
         if (dt < 1000) { if (dt > SLOW) { slow++; fast = 0; } else if (++fast > 4) slow = Math.max(0, slow - 1); if (slow > 12 && !sel) { gaveUp = true; loop(); } }
       }
       lastRender = now;
-      U.uTime.value = U.hold != null ? U.hold : (now - t0) / 1000;
+      const elapsed = opts.floating ? animationTime+(activeSince===null ? 0 : now-activeSince) : now-t0;
+      U.uTime.value = U.hold != null ? U.hold : elapsed / 1000;
       // The model uses normalized Mercator coordinates, not the map's world-pixel coordinates.
       camera.projectionMatrix.fromArray(defaultProjectionData.mainMatrix);
       const globe = map.transform.isGlobeRendering;
@@ -295,6 +367,7 @@ export function createStopLayer(opts) {
         TILT.setFromAxisAngle(RIGHT, -Math.max(0, Math.PI / 3 - p));
       }
       const sc = PX * mpp; // metres: one fixed size on screen
+      let animationChanged = false;
       for (const s of list) {
         const shown = opts.shown(s.key) && (!globe || !opts.floating || !map.transform.isLocationOccluded(s.location)); s.g.visible = shown;
         if (shown && !opts.floating) { s.g.scale.setScalar(sc); s.g.position.y = ground(s); }
@@ -302,11 +375,24 @@ export function createStopLayer(opts) {
         QY.setFromAxisAngle(UP, ang);
         if (opts.floating) {
           QY.premultiply(TILT);
-          const h = shown ? ground(s) : 0;
-          pose.fromArray(map.transform.getMatrixForModel(s.location,h)).premultiply(worldInverse);
+          if (shown && s.terrainVersion!==terrainVersion) {
+            s.elevation=ground(s);
+            s.terrainVersion=terrainVersion;
+          }
+          pose.fromArray(map.transform.getMatrixForModel(s.location,s.elevation || 0)).premultiply(worldInverse);
           clip.multiplyMatrices(camera.projectionMatrix,pose);
           const ppm = shown ? pixelsPerMetre(clip,width,height) : 0;
-          const scale = ppm > 0 && Number.isFinite(ppm) ? PX/ppm : 0;
+          const localMpp = 40075016.686 * Math.cos(s.lat * Math.PI / 180) / (512 * 2**z);
+          const scale = ppm > 0 && Number.isFinite(ppm) ? PX*localMpp*Math.max(.2,Math.min(5,1/(ppm*localMpp))) : 0;
+          const inRange = s.key===sel || opts.inRange?.(s);
+          const state = mov ? (inRange ? 1 : 2) : 0;
+          if (state!==s.animState) {
+            s.animState=state;
+            s.activatedAt=t;
+            writeAnimation(s,-t/10,state);
+            animationChanged=true;
+          }
+          s.frame=state===1 ? ((t-s.activatedAt)%10+10)%10*24+1 : state===2 ? 1 : 130;
           const float = mov ? (.11 + .07 * Math.sin(2.5*t+s.phase))*scale : .11*scale;
           P.set(0,float,0); S.setScalar(scale);
           M.compose(P,QY,S).premultiply(pose);
@@ -314,7 +400,7 @@ export function createStopLayer(opts) {
           s.clip = scale ? (s.clip || new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,M) : null;
           const entry = photos.get(s.key);
           entry?.faces.forEach((face,index) => {
-            face.visible = !!(scale && entry.material.map);
+            face.visible = !!(scale && entry.material.map && s.frame>=105 && s.frame<217);
             if (face.visible) {
               face.matrix.multiplyMatrices(M,index ? photoBack : photoFront);
               face.matrixWorldNeedsUpdate = true;
@@ -335,6 +421,7 @@ export function createStopLayer(opts) {
       }
       for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { m.instanceMatrix.needsUpdate = true; });
       built.white.instanceMatrix.needsUpdate = true;
+      if (animationChanged) updateAnimationAttributes();
       renderer.resetState();
       renderer.setViewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       if (opts.floating) {
@@ -347,7 +434,10 @@ export function createStopLayer(opts) {
     },
     onRemove() {
       clearInterval(timer); timer = null; document.removeEventListener('visibilitychange', vis); if (io) { io.disconnect(); io = null; }
-      if (built) { for (const g of [built.body, built.tint]) Object.values(g).forEach(m => m.geometry.dispose()); built.white.geometry.dispose(); for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => m.dispose()); built.white.dispose(); }
+      if (built) {
+        for (const group of [built.body,built.tint,built.halo,built.pool]) Object.values(group).forEach(disposeInstances);
+        disposeInstances(built.white);
+      }
       if (geos) Object.values(geos).forEach(g => g.dispose());
       [whiteM, ...Object.values(mats), ...Object.values(glowM), ...Object.values(poolM)].forEach(mt => mt && mt.dispose());
       photos.forEach(disposePhoto); photos.clear();
@@ -360,7 +450,10 @@ export function createStopLayer(opts) {
     set(stops) {
       const nextKeys = new Set(stops.map(s => s.key));
       for (const [key,entry] of photos) if (!nextKeys.has(key)) { disposePhoto(entry); photos.delete(key); }
-      list = stops.map(s => ({ ...s, location: opts.floating ? new opts.ML.LngLat(s.lng,s.lat) : null }));
+      const previous=new Map(list.map(stop=>[stop.key,stop]));
+      list=stops.map(stop=>({
+        ...previous.get(stop.key),...stop,location:opts.floating ? new opts.ML.LngLat(stop.lng,stop.lat) : null
+      }));
       if (opts.floating) stops.forEach(s => setPhoto(s.key,s.photo));
       if (loaded) {
         build();
@@ -368,6 +461,8 @@ export function createStopLayer(opts) {
       }
       map && map.triggerRepaint();
     },
+    pause(on) { paused=on; loop(); },
+    terrainChanged() { terrainVersion++; },
     setPhoto,
     hasPhoto(key) { return !!photos.get(key)?.material.map; },
     screenOf(key) {
@@ -386,6 +481,8 @@ export function createStopLayer(opts) {
         near.set(x,y,-1).applyMatrix4(clip);
         far.set(x,y,1).applyMatrix4(clip);
         raycaster.ray.set(near,far.sub(near).normalize());
+        if (!raycaster.ray.intersectsSphere(pickGeometry.boundingSphere)) return false;
+        posePickGeometry(stop.frame);
         return raycaster.intersectObject(pickMesh,false).length>0;
       }).map(stop=>stop.key);
     },

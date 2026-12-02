@@ -65,7 +65,7 @@ export function createModelLayer(opts) {
     const c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2 + 40;
     moon = day ? new THREE.DirectionalLight(0xfff4e2, 3.0) : new THREE.DirectionalLight(0xdfe6ff, 3.2);
     moon.position.copy(c).addScaledVector(day ? SUN_DIR : MOON_DIR, r * 2); moon.target.position.copy(c);
-    moon.castShadow = true;
+    moon.castShadow = opts.shadows!==false;
     const hi = opts.quality() !== 'low', max = renderer.capabilities.maxTextureSize || 4096;
     moon.shadow.mapSize.set(Math.min(hi ? 2048 : 1024, max), Math.min(hi ? 2048 : 1024, max)); // 2048 is plenty for a 450 m campus; 4096 made each frame slow on laptops
     Object.assign(moon.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: r * 4 });
@@ -122,7 +122,7 @@ export function createModelLayer(opts) {
       renderer.autoClear = false;
       renderer.setPixelRatio(1);
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = day ? 1.0 : 1.15;
-      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.enabled = opts.shadows!==false; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
       new GLTFLoader().load(opts.url, gltf => {
         if (removed) {
           gltf.scene.traverse(o => { o.geometry?.dispose(); [].concat(o.material || []).forEach(m => { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }); });
@@ -154,7 +154,7 @@ export function createModelLayer(opts) {
         scene.add(root);
         const box = new THREE.Box3().setFromObject(root);
         lightRig(box);
-        catcher = makeCatcher(box); scene.add(catcher);
+        if (opts.shadows!==false) { catcher = makeCatcher(box); scene.add(catcher); }
         place(); light(opts.sky ? opts.sky() : null); m.triggerRepaint();
         opts.onReady && opts.onReady();
         if (opts.propsUrl) loadProps();
