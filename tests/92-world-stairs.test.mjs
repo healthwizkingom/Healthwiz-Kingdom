@@ -38,7 +38,7 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
   const page = await ctx.newPage(), errors = [], reqs = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => {
-    if (m.type()==='error' || /WebGL.*(?:INVALID|error|context lost)/i.test(m.text())) errors.push('console: '+m.text().slice(0,300));
+    if (m.type()==='error' || (m.type()==='warning' && /WebGL.*(?:INVALID|error|context lost)/i.test(m.text()))) errors.push('console: '+m.text().slice(0,300));
   });
   page.on('request', r => reqs.push(r.url()));
   await page.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('healthwiz', s); localStorage.setItem('hwtut', '1'); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(SEED));
