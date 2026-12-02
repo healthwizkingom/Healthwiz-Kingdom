@@ -49,7 +49,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     container, center: [100.5385, 5.3505], zoom: fitGlobe(),
     maxZoom: 19, maxPitch: 65, dragRotate: true, pitchWithRotate: true, touchPitch: true,
     pixelRatio: performanceMode ? 1 : Math.min(devicePixelRatio || 1, 1.5),
-    antialias: !performanceMode, fadeDuration: 0, attributionControl: false,
+    antialias: !performanceMode, fadeDuration: 0, attributionControl: { compact:true },
     style: {
       version: 8,
       projection: { type: 'globe' },
@@ -67,7 +67,6 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     }
   });
   addWorldStars(container);
-  map.addControl(new ML.AttributionControl({ compact: true }), 'bottom-right');
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
   let ready = false, gone = false, rows = [], lastData;
@@ -146,90 +145,83 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       avatar.show(true);
     } catch (_) { /* The position marker remains usable. */ }
   }
-  const heartButtons = new Map();
-  let stopChooser;
-  const unsubscribeMotion = HWEvents.on('motion:changed', () => { if (avatarFix) avatar?.show(closeView); atmosphere.update(); });
+  let stopLayer, loadingStops, stopChooser, visibleKey;
+  const photos = new Map();
+  const unsubscribeMotion = HWEvents.on('motion:changed', () => {
+    stopLayer?.replace();
+    if (avatarFix) avatar?.show(closeView);
+    atmosphere.update();
+  });
   const individualStops = ['!', ['has','point_count']];
-  function removeMissingHearts(ids) {
-    for (const [id, marker] of heartButtons) {
-      if (!ids.has(id)) { marker.remove(); heartButtons.delete(id); }
-    }
-  }
-  function openStop(row, event) {
+  function openStop(hits) {
     stopChooser?.remove();
-    const overlapping = event.detail ? rows.filter(item => {
-      const box=heartButtons.get(item.id)?.getElement().getBoundingClientRect();
-      return box && event.clientX>=box.left && event.clientX<=box.right &&
-        event.clientY>=box.top && event.clientY<=box.bottom;
-    }) : [row];
-    if (overlapping.length<2) return select(row);
+    if (hits.length===1) return select(hits[0]);
     const list=document.createElement('div');
     list.className='world-stop-choices';
-    for (const item of overlapping) {
+    for (const row of hits) {
       const button=document.createElement('button');
       button.type='button';
       button.className='g';
-      button.textContent=item.name;
-      button.onclick=()=>{stopChooser.remove();select(item);};
+      button.textContent=row.name;
+      button.onclick=()=>{stopChooser.remove();select(row);};
       list.append(button);
     }
-    stopChooser=new ML.Popup({offset:38,maxWidth:'220px'}).setLngLat([row.lng,row.lat]).setDOMContent(list).addTo(map);
+    stopChooser=new ML.Popup({offset:38,maxWidth:'220px'}).setLngLat([hits[0].lng,hits[0].lat]).setDOMContent(list).addTo(map);
   }
-  function setBadge(button, row) {
-    if (row.has_photo && !row.photo && !button.dataset.requested) {
-      button.dataset.requested='1';
-      photoFor(row.id).then(src=>{
-        if(src && button.isConnected) {row.photo=src;setBadge(button,row);}
-        else if(!src) delete button.dataset.requested;
-      });
-    }
-    if (button.firstChild && (!row.photo || button.querySelector('img')?.getAttribute('src') === row.photo)) return;
-    const badge = document.createElement('span');
-    badge.className = 'world-heart';
-    badge.style.backgroundColor = colours[category(row)];
-    if (row.photo) {
-      const img = document.createElement('img');
-      img.alt = '';
-      img.src = row.photo;
-      badge.append(img);
-    }
-    button.replaceChildren(badge);
-  }
-  const visibleStops = () => {
-    if (!ready || gone || !rows.length) return;
+  function visibleStops() {
+    if (!ready || gone) return;
     const clustered = map.getZoom() < individualStopZoom && rows.length > 1;
-    if (clustered && (map.isMoving() || !map.isSourceLoaded('stairs'))) return;
-    // Street-level hearts follow the stop data directly, even as vector tiles reload.
+    if (clustered && !map.isSourceLoaded('stairs')) return;
     const unclustered = clustered
       ? new Set(map.querySourceFeatures('stairs', { filter:individualStops }).map(f => f.properties.id))
       : null;
     const center = map.getCenter().lng;
-    const margin = 50;
-    const visible = rows.filter(row => {
-      if (unclustered && !unclustered.has(row.id)) return false;
-      const point = map.project([wrapNear(row.lng,center),row.lat]);
-      return point.x >= -margin && point.y >= -margin &&
-        point.x <= container.clientWidth + margin && point.y <= container.clientHeight + margin;
-    });
-    removeMissingHearts(new Set(visible.map(row => row.id)));
-    for (const row of visible) {
-      const existing = heartButtons.get(row.id);
-      if (existing) { setBadge(existing.getElement(), row); continue; }
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'g world-heart-button';
-      btn.setAttribute('aria-label', 'Open stop: ' + row.name);
-      btn.title = row.name;
-      btn.onclick = e => {
-        e.stopPropagation();
-        const current = rows.find(item => item.id === row.id);
-        if (current) openStop(current,e);
-      };
-      setBadge(btn,row);
-      heartButtons.set(row.id, new ML.Marker({ element:btn, anchor:'bottom', pitchAlignment:'viewport', rotationAlignment:'viewport' })
-        .setLngLat([row.lng,row.lat]).addTo(map));
+    const margin = 100;
+    const visible = [];
+    for (const row of rows) {
+      if (unclustered && !unclustered.has(row.id)) continue;
+      const lng = wrapNear(row.lng,center);
+      const point = map.project([lng,row.lat]);
+      if (point.x < -margin || point.y < -margin ||
+        point.x > container.clientWidth + margin || point.y > container.clientHeight + margin) continue;
+      visible.push({key:row.id,lng,lat:row.lat,cat:category(row),photo:row.photo || photos.get(row.id)?.src});
     }
-  };
+    if (!stopLayer) {
+      if (!visible.length || loadingStops) return;
+      loadingStops = import('./stops3d.js').then(({createStopLayer})=>{
+        if (gone) return;
+        stopLayer=createStopLayer({ML,colours,url:new URL('../assets/models/heart-stop.glb',import.meta.url).href,
+          floating:true,glowStrength:.32,heightAt:altitude,terrainOn:()=>!!map.getTerrain(),
+          shown:()=>true,motion:()=>!reduced(),ambient:()=>!performanceMode,night:()=>lighting?.night>.5,
+          onError:()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');}});
+        map.addLayer(stopLayer);
+        visibleStops();
+      }).catch(()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');});
+      return;
+    }
+    const key=JSON.stringify(visible.map(({photo,...stop})=>stop));
+    if (key!==visibleKey) {
+      visibleKey=key;
+      stopLayer.set(visible);
+    }
+    const byId = new Map(rows.map(row=>[row.id,row]));
+    const visibleIds = new Set(visible.map(stop=>stop.key));
+    for (const id of photos.keys()) {
+      if (photos.size<=64) break;
+      if (!visibleIds.has(id)) photos.delete(id);
+    }
+    for (const stop of visible) {
+      const row=byId.get(stop.key);
+      if (stop.photo) {stopLayer.setPhoto(stop.key,stop.photo);continue;}
+      if (!row.has_photo || photos.has(stop.key)) continue;
+      const entry={src:null};
+      photos.set(stop.key,entry);
+      photoFor(stop.key).then(src=>{
+        entry.src=src;
+        if (!gone && src) visibleStops();
+      });
+    }
+  }
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
   function updateTerrain() {
     if (gone || !ready || !map.getSource('world-elevation')) return;
@@ -313,6 +305,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       if (slowFrames>=12) {
         constrained=true;
         if(map.getLayer('world-shadows')) map.setLayoutProperty('world-shadows','visibility','none');
+        stopLayer?.replace();
         atmosphere.update();
       }
     }
@@ -390,6 +383,12 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   });
   map.on('click', e => {
     if (!ready || gone) return;
+    const hits=stopLayer?.hitTest(e.point) || [];
+    if (hits.length) {
+      const hitIds=new Set(hits);
+      const matching=rows.filter(row=>hitIds.has(row.id));
+      if (matching.length) return openStop(matching);
+    }
     if (!gridOn || !gridBounds || map.queryRenderedFeatures(e.point, { layers:['cluster'] }).length) return;
     const column = tileColumn(wrap(e.lngLat.lng));
     const key = gridZoom + '/' + column + '/' + tileRow(e.lngLat.lat);
@@ -398,6 +397,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     updateGrid();
   });
   map.on('click','cluster', async e => {
+    if (stopLayer?.hitTest(e.point).length) return;
     const feature = e.features[0];
     try {
       const zoom = await map.getSource('stairs').getClusterExpansionZoom(feature.properties.cluster_id);
@@ -416,29 +416,17 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       following=false;
       map.fitBounds(bounds,{padding:40,duration:reduced()?0:500});
     },
-    checkShrine(){
-      if (!avatarFix || Date.now()-avatarFix.time>60000 || !(avatarFix.accuracy<=35) || !inMalaysia(avatarFix.lng,avatarFix.lat)) return 'Use your location in Malaysia and wait for an accurate fix.';
-      const found=['poi-shrines','lake-shrines'].flatMap(id=>{
-        const layer=map.getLayer(id);
-        return layer ? map.querySourceFeatures('buildings',{sourceLayer:layer.sourceLayer,filter:map.getFilter(id)}) : [];
-      }).map(f=>({f,d:HWGps.dist(avatarFix.lat,avatarFix.lng,f.geometry.coordinates[1],f.geometry.coordinates[0])}))
-        .filter(item=>item.d<=50).sort((a,b)=>a.d-b.d)[0]?.f;
-      if(!found) return 'Walk within 50 metres of a marked shrine and zoom in to check in.';
-      const kind=found.properties.subclass || found.properties.class;
-      const key=kind+'@'+found.geometry.coordinates.map(v=>v.toFixed(4)).join(',');
-      const visited=st.ex.shrines ||= {}, name=found.properties.name || kind;
-      if(visited[key]) return name+' · Already discovered.';
-      visited[key]=1;gain(5,'Discovered '+String(name).replace(/[<>&]/g,''));save();
-      return name+' · Shrine discovered (+5 XP).';
-    },
     focusStop(row) {
+      stopLayer?.select(row.id);
       following = false;
       map.easeTo({center:[wrapNear(row.lng,map.getCenter().lng),row.lat],zoom:Math.max(17,map.getZoom()),duration:reduced()?0:550});
     },
     showAvatar, hideAvatar,
     heartOffset(row) {
-      const q = map.project([wrapNear(row.lng,map.getCenter().lng),row.lat]);
-      return [Math.round(q.x-container.clientWidth/2), Math.round(q.y-container.clientHeight/2-26)];
+      const q = stopLayer?.screenOf(row.id);
+      if (q) return [Math.round(q.x-container.clientWidth/2), Math.round(q.y-container.clientHeight/2)];
+      const ground = map.project([wrapNear(row.lng,map.getCenter().lng),row.lat]);
+      return [Math.round(ground.x-container.clientWidth/2), Math.round(ground.y-container.clientHeight/2-26)];
     },
     set3D(on) {
       in3D = on;
@@ -468,7 +456,6 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     show(stops) {
       rows = stops;
       if (!ready) return;
-      visibleStops();
       const data = { ...empty(), features: rows.map(row => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [row.lng,row.lat] },
         properties: { id: row.id }
@@ -477,8 +464,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       if (key !== lastData) {
         lastData = key;
         map.getSource('stairs').setData(data);
-        if (!rows.length) removeMissingHearts(new Set());
       }
+      visibleStops();
     },
     destroy() {
       if (gone) return;
@@ -493,8 +480,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
       clearTimeout(canopyTimer);
       hideAvatar();
       stopChooser?.remove();
-      for (const marker of heartButtons.values()) marker.remove();
-      heartButtons.clear();
+      photos.clear();
       container.remove();
       // MapLibre calls WEBGL_lose_context during removal. Forcing context
       // loss can block Chromium's software renderer while other canvases are

@@ -453,7 +453,7 @@ const HWWorldStairs = (() => {
     return '<div class="card cmpcard world-stairs">'+worldToolbar()
       + '<p>Drag the globe or zoom in to find staircases. Terrain and buildings appear in 3D where map data is available.</p>'
       + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
-      + '<p id="world-explored">'+esc(progress)+'</p>'+button('worldshrine','Check in at a nearby shrine')+status('shrine')
+      + '<p id="world-explored">'+esc(progress)+'</p>'
       + '<details><summary>Walking and jogging quests</summary><p>Use your location to explore. Visited cells are saved with your progress. Generating a loop sends the start and nearby waypoints to the public OSM walking router.</p><form id="world-quest"><label>Target distance<select name="km"><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option></select></label><button type="submit">Generate loop</button></form><p id="world-quest-result" role="status">'+esc(routeMessage)+'</p><button id="world-track" '+(route?'':'hidden')+' data-a="worldtrack">Track this loop</button></details>'
       + status('location')+status('tiles')+status('status')
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
@@ -502,7 +502,6 @@ const HWWorldStairs = (() => {
     acts.cmpmode({m:d.m});
     controller?.setMode();
   };
-  acts.worldshrine=()=>result('shrine',controller?.checkShrine() || 'Map is loading.');
   acts.worldtrack=()=>{
     if(!route || !controller) return;
     if(!HWRun.setQuest(route,controller.visit)) return result('quest-result','Finish your current activity before starting this loop.');

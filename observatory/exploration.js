@@ -50,15 +50,6 @@ export function addExploration(map) {
   map.addSource('territory',{type:'geojson',data:collection([])});
   map.addLayer({id:'territory-mist',type:'fill',source:'territory',paint:{
     'fill-color':['case',['get','visited'],'#6ed797','#616477'],'fill-opacity':.17,'fill-outline-color':'#999a9a'}},'world-road-glow');
-  const within=['within',{type:'MultiPolygon',coordinates:rings.map(ring=>[ring])}];
-  const water=['all',['==',['geometry-type'],'Point'],['has','name'],['==',['get','class'],'lake'],within];
-  const poi=['all',['==',['geometry-type'],'Point'],within,
-    ['any',['in',['get','subclass'],['literal',['park','mosque','lake','pitch','sports_centre','stadium']]],
-      ['in',['get','class'],['literal',['park','pitch','sports_centre','stadium']]]]];
-  for (const [id,layer,filter] of [['poi-shrines','poi',poi],['lake-shrines','water_name',water]]) {
-    map.addLayer({id,type:'circle',source:'buildings','source-layer':layer,minzoom:13,filter,
-      paint:{'circle-radius':6,'circle-color':'#87e3cf','circle-stroke-color':'#34596d','circle-stroke-width':2}},'cluster');
-  }
 }
 export function showTerritory(map) {
   const source=map.getSource('territory');

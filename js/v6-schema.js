@@ -66,6 +66,7 @@ let x=JSON.parse(JSON.stringify(d));for(let v=from;v<V;v++)x=STEPS[v](x)||x;x.sv
 function sanitize(x,DEF){const D=DEF();let fix=0;const o=Object.assign(D,x);
 if(isObj(o.q6)){if(!isObj(o.q6.f)){o.q6.f={};fix++}if(!isObj(o.q6.w)){o.q6.w={};fix++}}
 if(isObj(o.ex)&&!isObj(o.ex.p)){o.ex.p={};fix++}
+if(isObj(o.ex))delete o.ex.shrines; // retired Observatory check-ins
 if(isObj(o.md)&&!Array.isArray(o.md.log)){o.md.log=[];fix++}
 if(isObj(o.mg)){['xp','n','c'].forEach(k=>{if(!isObj(o.mg[k])){o.mg[k]={};fix++}});if(!Array.isArray(o.mg.h)){o.mg.h=[];fix++}}
 if(isObj(o.gp)&&!isObj(o.gp.v)){o.gp.v={};fix++}
