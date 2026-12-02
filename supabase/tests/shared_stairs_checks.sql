@@ -51,4 +51,21 @@ begin
   end if;
 end;
 $$;
+set local role authenticated;
+select public.hw_world_stairs_submit('3094667c-ed64-42fc-b676-622e29e29b70','Park stairs','',25,101.1234,3.1234,'MODERATE',30,'/9j/2Q==');
+select public.hw_world_stairs_submit('3094667c-ed64-42fc-b676-622e29e29b70','Park stairs','',25,101.1234,3.1234,'MODERATE',30,'/9j/2Q==');
+set local role anon;
+do $$
+begin
+  if (select count(*) from public.hw_world_stairs_visible(101.12,3.12,101.13,3.13)
+      where steps = 25 and angle = 30 and has_photo) <> 1 then
+    raise exception 'Published stair with angle and photo is missing or duplicated';
+  end if;
+  if not exists (select from public.hw_stairs_overview(null) where id = '3094667c-ed64-42fc-b676-622e29e29b70') then
+    raise exception 'Published stair missing from the overview';
+  end if;
+  if public.hw_stairs_photo('3094667c-ed64-42fc-b676-622e29e29b70') <> '/9j/2Q==' then
+    raise exception 'Published photo did not round-trip';
+  end if;
+end $$;
 rollback;

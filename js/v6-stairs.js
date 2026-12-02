@@ -57,7 +57,7 @@ const DK='hw_wk_draft'; // the workout being prepared: this tab only (sessionSto
 function session(e){const m=isO(e&&e.m)?e.m:{},dur=num(m.dur)>0?+m.dur:0,hrB=okHR(m.hrB),hrA=okHR(m.hrA);
   const kind=m.kind==='workout'||m.kind==='casual'?m.kind:(hrB||hrA||dur?'workout':'casual');
   return{id:e.id,d:e.d,t:e.t,kind,src:m.src==='gps'||m.chk==='gps'?'gps':'manual',sid:m.sid||null,loc:m.loc||'Stairway',diff:m.diff||null,
-    floor:m.floor||'',lat:num(m.lat),lng:num(m.lng),steps:+m.steps||0,climbs:+m.climbs||0,total:+e.v||0,dur,
+    floor:m.floor||'',angle:num(m.angle),lat:num(m.lat),lng:num(m.lng),steps:+m.steps||0,climbs:+m.climbs||0,total:+e.v||0,dur,
     pace:PN().includes(m.pace)?m.pace:null,hrB,hrA,hrR1:okHR(m.hrR1),kcal:isO(m.kcal)&&+m.kcal.v>0?m.kcal:null,
     hrLo:okHR(m.hrLo),hrAv:okHR(m.hrAv),hrHi:okHR(m.hrHi),hrPct:num(m.hrPct),dev:isO(m.hrDev)?m.hrDev:m.src==='device'?{b:1,a:1}:null,cam:isO(m.hrCam)?m.hrCam:null}}
 const all=()=>LC('stair').map(session);
@@ -143,7 +143,7 @@ function recAvg(L){const D=L.filter(s=>s.kind==='workout'&&s.hrA&&s.hrR1).map(s=
 
 /** The staircase these forms log for: the one picked on the Observatory map (no list to scroll). */
 function picker(){const q=stair();
-  if(q?.shared)return '<p class="stloc"><b>'+esc(q.name)+'</b> · Community staircase · Angle and effort category unavailable.</p>';
+  if(q?.shared)return '<p class="stloc"><b>'+esc(q.name)+'</b> · Community staircase · '+(q.angle==null?'Angle unavailable':deg(q.angle)+' (community-reported) · '+CATN[bandOf(q.angle)])+'.</p>';
   return '<p class="stloc">'+ico('map')+' '+(q?'<b>'+esc(q.name)+'</b> · '+CATN[bandOf(q.angle)]+' · θ '+deg(q.angle)+' (real) · '+(hasXY(q)?q.lat.toFixed(5)+', '+q.lng.toFixed(5):'no map coordinates')
     :'<span class="mut">No staircase picked yet. Tap one on the map, or search for it on the map, or check in by GPS.</span>')+'</p>'
     +'<p class="stnote mut">'+STAIRS.length+' stairways at Kolej MARA Kulim: '+CATS.map(c=>CATN[c[1]]+' '+stairsOf(c[1]).length).join(' + ')+'. Bands by angle: '+CATS.map(c=>CATN[c[1]]+' '+BAND_RANGE[c[1]]).join(', ')+'. θ = tan⁻¹(rise ÷ run), from the stairway\'s stored data.</p>'}
@@ -185,7 +185,7 @@ acts.stlv=d=>{const k=d.k==='w'?'w':'c',q=fixOf();if(!q)return;const o=cobj(k),n
 function counter(k){const q=fixOf();if(q||!stair())return counterFixed(k,q);
   if(stair().shared){
     const m=CK[k],o=cobj(k);
-    if(o.sharedFor!==pick){o.sharedFor=pick;o.steps='';o.climbs='';o.r='c'}
+    if(o.sharedFor!==pick){o.sharedFor=pick;o.steps=String(stair().steps??'');o.climbs='';o.r='c'}
     return '<div class="stcnt" id="stcnt-'+k+'"><label>Steps per climb<input id="'+m.s+'" data-in="'+m.i+'" type="number" min="1" max="1000" value="'+esc(o.steps)+'"></label>'
       +'<label>Number of climbs<input id="'+m.c+'" data-in="'+m.i+'" type="number" min="1" max="500" value="'+esc(o.climbs)+'"></label>'
       +'<p id="'+m.t+'" role="status">'+totTxt(+o.steps,+o.climbs)+'</p></div>';

@@ -89,6 +89,7 @@ function trim(){let n=DB.runs.length-KEEP;for(let i=0;i<DB.runs.length&&n>0;)if(
 
 /* ---------- the run being recorded ---------- */
 // R = {id, start (ms), segs: [[[lat,lng,t]…]…], dist (m), moving (ms), since (ms while running, null when paused), paused (ms), last: counted fix | null, rec: 1 after a reload}
+let quest=null,visitCell=null;
 let R=null,U={k:'idle'},W=null,sig=null,arm='',lastLive=0,ch=''; // ch: the GPS chip as last drawn
 function live(){try{if(R)localStorage.setItem(KL,JSON.stringify(Object.assign({},R,{at:Date.now()})));else localStorage.removeItem(KL)}catch(e){}lastLive=Date.now()}
 {const o=rd(KL);if(isO(o)&&typeof o.id==='string'&&Array.isArray(o.segs)&&+o.start>0){
@@ -103,7 +104,7 @@ function onFix(p){if(!R)return;const c=(p&&p.coords)||{},f={lat:+c.latitude,lng:
   if(!(f.acc>=0))f.acc=MAXACC+1;
   sig={acc:f.acc,lost:0};
   if(R.since!=null){const j=judge(R.last,f);
-    if(j.k==='ok'||j.k==='first'){R.segs[R.segs.length-1].push([r6(f.lat),r6(f.lng),Math.round((f.t-R.start)/1000)]);R.dist+=j.d;R.last=f;redraw();if(Date.now()-lastLive>5000)live()}}
+    if(j.k==='ok'||j.k==='first'){R.segs[R.segs.length-1].push([r6(f.lat),r6(f.lng),Math.round((f.t-R.start)/1000)]);R.dist+=j.d;R.last=f;if(visitCell)visitCell({...f,accuracy:f.acc});redraw();if(Date.now()-lastLive>5000)live()}}
   show()}
 const ERR={1:['Location permission is off','Your browser is not sharing your location with HealthWiz, so a run cannot be measured. You can allow it in the browser\'s site settings.'],
   2:['Position unavailable','Your device could not work out where you are (no GPS fix). Try again outdoors, with a clear view of the sky.'],
@@ -129,9 +130,10 @@ function resume(){if(!R||R.since!=null)return;U={k:'idle'};if(!watch()){paint();
   if(R.segs[R.segs.length-1].length)R.segs.push([]);R.last=null;R.since=Date.now();delete R.rec;wake(1);live()}
 function drop(){R=null;unwatch();wake(0);sig=null;live()}
 function finish(){if(!R)return;pauseRun();const r=R;drop();arm='';const m=Math.round(r.dist),dur=Math.round(r.moving/1000);
-  if(m<MINRUN){U={k:'idle',err:['Nothing to save','Less than '+MINRUN+' m was recorded, so this run was not saved. Wait for a good GPS signal (outdoors, away from tall buildings) before you start.']};paint();redraw();return}
+  if(m<MINRUN){quest=null;visitCell=null;U={k:'idle',err:['Nothing to save','Less than '+MINRUN+' m was recorded, so this run was not saved. Wait for a good GPS signal (outdoors, away from tall buildings) before you start.']};paint();redraw();return}
   const run={id:r.id,start:new Date(r.start).toISOString(),end:new Date(r.paused||Date.now()).toISOString(),dist:m,dur,pace:pace(m,dur),route:r.segs.filter(s=>s.length),up:0},w=weight(),k=kcalOf(m,dur,w);
   if(k!=null)run.kcal={v:k,met:met(m/1000/(dur/3600)),w};
+  if(quest){run.questKm=quest.km;quest=null;visitCell=null;}
   DB.runs.push(run);trim();const ok=keep();
   U={k:'done',run:Object.assign({},run)}; // the summary keeps its route in memory, even after the upload drops it here
   paint();paintRuns();redraw();
@@ -174,12 +176,13 @@ function lastPt(){const S2=shown(),s=S2[S2.length-1];return s?s[s.length-1]:null
 function mount(){const el=D.getElementById('map');if(!el||el===M.el)return;unmount();M.el=el;M.st='load';M.follow=1;trace();
   leaflet().then(Lf=>{if(M.el!==el||!el.isConnected)return;el.innerHTML='';
       const m=M.map=Lf.map(el,{zoomControl:true});Lf.tileLayer(TILES,{maxZoom:19,attribution:ATTR}).addTo(m);
+      if(quest) M.plan=Lf.polyline(quest.line.map(([x,y])=>[y,x]),{color:'#8053b4',weight:4,dashArray:'6 4'}).addTo(m);
       M.line=Lf.polyline(lls(),{color:LINE,weight:5,opacity:.9}).addTo(m);
       m.on('dragstart',()=>{M.follow=0});fit()})
     .catch(()=>{if(M.el===el){M.st='off';trace()}})}
-function unmount(){if(M.map){try{M.map.remove()}catch(e){}}M.map=M.line=M.dot=M.el=null}
+function unmount(){if(M.map){try{M.map.remove()}catch(e){}}M.map=M.line=M.dot=M.plan=M.el=null}
 function fit(){const m=M.map;if(!m)return;const p=lastPt(),n=shown().reduce((a,s)=>a+s.length,0);
-  if(n>1&&!(R&&R.since!=null&&M.follow))m.fitBounds(M.line.getBounds(),{padding:[24,24],maxZoom:17});else if(p)m.setView([p[0],p[1]],17);else m.setView(HOME,15)}
+  if(n>1&&!(R&&R.since!=null&&M.follow))m.fitBounds(M.line.getBounds(),{padding:[24,24],maxZoom:17});else if(p)m.setView([p[0],p[1]],17);else if(M.plan)m.fitBounds(M.plan.getBounds(),{padding:[24,24],maxZoom:17});else m.setView(HOME,15)}
 function redraw(){if(!M.el)return;if(!M.map){trace();return}
   M.line.setLatLngs(lls());const p=lastPt();
   if(p&&R){const ll=[p[0],p[1]];if(M.dot)M.dot.setLatLng(ll);else M.dot=L.circleMarker(ll,{radius:7,color:'#2b2418',weight:3,fillColor:'#f2c14e',fillOpacity:1}).addTo(M.map);if(M.follow)M.map.panTo(ll)}
@@ -295,7 +298,7 @@ function weather(){if(R||typeof HWLive==='undefined')return '';const t=HWLive.he
   const h=HWLive.hazeBanner()+(t?'<p class="v6heat">'+HWPixel.icon('warning',{label:'Heat'})+'<span>'+esc(t)+'</span></p>':'');return h?'<div class="v6rwx" id="v6rwx">'+h+'</div>':''}
 function paintWx(){const el=D.getElementById('v6rwx'),h=weather();if(el){if(h)el.outerHTML=h;else el.remove()}else if(h){const c=D.getElementById('v6run');if(c)c.insertAdjacentHTML('beforebegin',h)}}
 function section(){Promise.resolve().then(lazy);
-  return weather()+'<div class="card" id="v6run">'+card()+'</div>'
+  return (quest?'<p>Walking loop · '+km(quest.distance)+' km planned</p>':'')+weather()+'<div class="card" id="v6run">'+card()+'</div>'
     +'<div class="card v6rmc"><div class="row v6rmh"><h3>🗺️ ROUTE</h3>'+btn('runcentre','⌖ CENTRE','sm g',' aria-label="Centre the map on the route"')+'</div><div id="map" role="region" aria-label="Route map"></div></div>'
     +'<div class="card" id="v6runs">'+runs()+'</div>'}
 pages.run=()=>pages.exercise(); // the old 'run' route: js/v6-exercise.js opens the Training Hall at the Running Road
@@ -317,11 +320,11 @@ DIS.run='General exercise tracker, not medical advice. GPS distance and pace are
 
 acts.runstart=()=>{arm='';if(R)return;if(!DB.ok){U={k:'explain'};paint();return}start()};
 acts.runok=()=>{DB.ok=1;keep();start()};
-acts.runno=()=>{U={k:'idle'};paint()};
+acts.runno=()=>{quest=null;visitCell=null;unmount();lazy();U={k:'idle'};paint()};
 acts.runoff=()=>{if(R)return;DB.ok=0;keep();paint();toast('📍 Location turned off for runs. HealthWiz will explain and ask again before using it.')};
 acts.runpause=()=>{arm='';if(!R)return;if(R.since!=null)pauseRun();else resume();paint();redraw()};
 acts.runfinish=()=>finish();
-acts.rundiscard=()=>{if(!R||R.since!=null)return;if(arm!=='live'){arm='live';paint();return}arm='';drop();U={k:'idle'};paint();redraw();toast('Run discarded. Nothing was saved.')};
+acts.rundiscard=()=>{if(!R||R.since!=null)return;if(arm!=='live'){arm='live';paint();return}arm='';drop();quest=null;visitCell=null;U={k:'idle'};paint();redraw();toast('Run discarded. Nothing was saved.')};
 acts.rundel=d=>{const id=d.id,i=DB.runs.findIndex(r=>r.id===id);if(i<0)return;if(arm!==id){arm=id;paintRuns();return}arm='';
   const r=DB.runs.splice(i,1)[0];if(r.up||busy)DB.del.push(id);keep();if(U.k==='done'&&U.run.id===id){U={k:'idle'};paint();redraw()}
   paintRuns();toast('🗑️ Run deleted'+(r.up?' from this device; it is removed from your cloud save as soon as it can be reached.':'.'));sync()};
@@ -335,7 +338,7 @@ HWEvents.on('page:viewed',e=>{if(e.view===ON){tick(1);sync();return}tick(0);if(I
   if(R&&R.since!=null&&e.from===ON)toast('🏃 Your run is still recording. Health → Exercise → Running Road to see it or finish it.')});
 D.addEventListener('visibilitychange',()=>{if(D.visibilityState==='visible'){if(R&&R.since!=null)wake(1)}else if(R)live()});
 addEventListener('pagehide',()=>{if(R)live()});
-HWEvents.on('data:reset',()=>{drop();DB={ok:0,runs:[],del:[]};try{localStorage.removeItem(K)}catch(e){}U={k:'idle'};arm=''});
+HWEvents.on('data:reset',()=>{drop();quest=null;visitCell=null;DB={ok:0,runs:[],del:[]};try{localStorage.removeItem(K)}catch(e){}U={k:'idle'};arm=''});
 
-return{dist,judge,pace,clock,fmtPace,met,kcalOf,kcalRun,burned,weight,sync,section,showMap,wantMap(){want=1},MAXACC,MINSTEP,MAXSPD,
+return{setQuest(plan,visit){if(R)return false;quest=plan;visitCell=visit;want=1;return true;},dist,judge,pace,clock,fmtPace,met,kcalOf,kcalRun,burned,weight,sync,section,showMap,wantMap(){want=1},MAXACC,MINSTEP,MAXSPD,
   get state(){return R?(R.since!=null?'running':'paused'):U.k},get run(){return R?{dist:R.dist,secs:secs(),segs:R.segs.map(s=>s.length)}:null},runs:()=>JSON.parse(JSON.stringify(DB.runs))}})();

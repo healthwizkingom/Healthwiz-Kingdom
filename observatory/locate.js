@@ -9,7 +9,11 @@
 export function createLocator(opts) {
   let generation = 0, state = 'off', watch = null, demoTimer = null;
   const set = (s, info) => { state = s; opts.onState(s, info || {}); };
+  let wakeTimer, visibilityListener;
   function clear() {
+    clearTimeout(wakeTimer);
+    if(visibilityListener) document.removeEventListener('visibilitychange',visibilityListener);
+    visibilityListener=null;
     generation++;
     if (watch != null && navigator.geolocation) navigator.geolocation.clearWatch(watch);
     watch = null; clearInterval(demoTimer); demoTimer = null;
@@ -23,14 +27,30 @@ export function createLocator(opts) {
       const current = generation;
       let latest = -Infinity;
       set('asking');
-      watch = navigator.geolocation.watchPosition(p => {
-        if (current !== generation || p.timestamp < latest) return;
+      let stillSince=0, last, cycle=0;
+      function pauseWatch(){
+        ++cycle;
+        if(watch!=null) navigator.geolocation.clearWatch(watch);
+        watch=null;
+        clearTimeout(wakeTimer);
+      }
+      function listen(){
+        if(current!==generation || (opts.adaptive && document.hidden)) return;
+        const attempt=++cycle;
+        watch = navigator.geolocation.watchPosition(p => {
+        if (current !== generation || attempt!==cycle || p.timestamp < latest) return;
         if (!Number.isFinite(p.coords.longitude) || !Number.isFinite(p.coords.latitude)) return;
         latest = p.timestamp ?? latest;
         if (state === 'asking') set('gps');
         opts.onFix({ lng: p.coords.longitude, lat: p.coords.latitude, accuracy: p.coords.accuracy, speed:p.coords.speed, heading:p.coords.heading, source: 'gps' });
+        if(opts.adaptive){
+          const now=Date.now(), pos=p.coords;
+          const metres=last?111320*Math.hypot((pos.longitude-last.longitude)*Math.cos(pos.latitude*Math.PI/180),pos.latitude-last.latitude):Infinity;
+          if(metres>12 || pos.speed>1){last=pos;stillSince=now;}
+          else if(now-stillSince>=20000){pauseWatch();wakeTimer=setTimeout(listen,20000);}
+        }
       }, e => {
-        if (current !== generation) return;
+        if (current !== generation || attempt!==cycle) return;
         if (state === 'gps' && e.code !== 1) return; // a timeout between fixes: keep the last one and keep listening
         clear();
         const message = e.code === 1 ? 'Location permission was not given, or this page is not allowed to ask for it.'
@@ -38,6 +58,12 @@ export function createLocator(opts) {
           : 'Finding the location took too long. Try again outdoors.';
         set('error', { code: e.code, message });
       }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 25000 });
+      }
+      if(opts.adaptive){
+        visibilityListener=()=>{pauseWatch();if(!document.hidden)listen();};
+        document.addEventListener('visibilitychange',visibilityListener);
+      }
+      listen();
     },
     /** A simulated walk at 1.3 m/s along path ([[lng, lat], ...]), there and back, one position a second. */
     startDemo(path) {

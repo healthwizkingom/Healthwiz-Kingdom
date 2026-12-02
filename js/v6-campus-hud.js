@@ -51,7 +51,7 @@ function sheet(tab,body){const t=(k,ic,n)=>'<button type="button" role="tab" cla
 function setSize(v){size=v==='half'||v==='full'?v:'peek';const s=$id('hudsheet');if(!s)return;s.style.height='';s.dataset.size=size;
   const g=s.querySelector('.hudgrab');if(g)g.setAttribute('aria-label','Make the details '+(size==='full'?'shorter':'taller'))}
 // drag the handle: the sheet follows the finger and settles at the nearer of its two heights
-D0.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('.hudgrab');if(!g)return;const s=$id('hudsheet'),st=$id('cmpstage');if(!s||!st)return;
+D0.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('.hudgrab');if(!g)return;const s=$id('hudsheet'),st=$id('world-stage')||$id('cmpstage');if(!s||!st)return;
   const y0=e.clientY,h0=s.getBoundingClientRect().height,H=st.getBoundingClientRect().height;let moved=false;
   const mv=ev=>{const dy=y0-ev.clientY;if(Math.abs(dy)>6)moved=true;if(moved){s.classList.add('drag');s.style.height=Math.max(120,Math.min(H,h0+dy))+'px'}};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);s.classList.remove('drag');
@@ -60,7 +60,7 @@ D0.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest
 D0.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.classList&&e.target.classList.contains('hudgrab')){e.preventDefault();acts.hudgrow()}});
 
 /* ---------- NEAREST STAIRS: the wave ---------- */
-function wave(x,y){const st=$id('cmpstage');if(!st||reduced())return;const w=D0.createElement('div');w.className='hudwave';w.setAttribute('aria-hidden','true');
+function wave(x,y){const st=$id('world-stage')||$id('cmpstage');if(!st||reduced())return;const w=D0.createElement('div');w.className='hudwave';w.setAttribute('aria-hidden','true');
   w.style.left=x+'px';w.style.top=y+'px';w.innerHTML='<i></i><i></i><i></i>';st.appendChild(w);setTimeout(()=>w.remove(),1900)}
 function scan(){const c=C();if(!c||typeof HWGps==='undefined')return;const h=c.here(),st=$id('cmpstage'),r=st?st.getBoundingClientRect():{width:0,height:0};
   wave(h&&h.x!=null?h.x:r.width/2,h&&h.y!=null?h.y:r.height/2);

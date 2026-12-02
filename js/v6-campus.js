@@ -44,8 +44,8 @@ const selKey=()=>{if(V.grp)return V.grp;const s=V.sid&&rec(V.sid);return s&&plac
 // with the map, Details are the sheet inside it (js/v6-campus-hud.js); its tab is the Stairs forms' half (js/v6-stairs.js)
 const onMap=()=>!why()&&M.st!=='error';
 const half=()=>typeof HWStairs!=='undefined'&&HWStairs.half==='workout'?'workout':'stairs';
-function openSheet(tab,size){if(tab&&typeof HWStairs!=='undefined')HWStairs.arrive(tab==='workout'?'pulse':'stair');V.tab='det';if(size)HWCampusHud.setSize(size);keep();if(size)HWCampusHud.setSize(size)}
-function closeSheet(){V.tab='list';keep();const b=D0.querySelector('.hudbtn');if(b)b.focus({preventScroll:true})}
+function openSheet(tab,size){if(worldView)return HWWorldStairs.openSheet(tab,size);if(tab&&typeof HWStairs!=='undefined')HWStairs.arrive(tab==='workout'?'pulse':'stair');V.tab='det';if(size)HWCampusHud.setSize(size);keep();if(size)HWCampusHud.setSize(size)}
+function closeSheet(){if(worldView)return HWWorldStairs.closeSheet();V.tab='list';keep();const b=D0.querySelector('.hudbtn');if(b)b.focus({preventScroll:true})}
 /** Where the player is for NEAREST STAIRS: the avatar's live position (or the demo walk's, marked simulated), with its point on the stage. */
 function here(){const f=ME.last;if(!f||!M.ctl||!M.ctl.ready||!(ME.st==='gps'||ME.st==='demo'))return null;let x=null,y=null;
   try{const q=M.ctl.map.project([f.lng,f.lat]),m=M.ctl.map.getContainer().getBoundingClientRect(),r=$id('cmpstage').getBoundingClientRect();x=m.left-r.left+q.x;y=m.top-r.top+q.y}catch(e){}
@@ -157,7 +157,7 @@ acts.cmpavpick=d=>{if(!AV[d.v]||avSex())return;avSet(d.v);ME.choose=false;if(meO
 /* ---------- the 3D preview: one element across redraws, like the map ---------- */
 const P3={st:'off',err:'',host:null,ctl:null,demo:null,shown:'',gen:0}; // st: off | loading | ready | error
 const vrec=s=>Object.assign({},s,{_plan:HWCampusData.surveyPlan(s)||HWCampusData.stepPlan(s)}); // a copy: the shared records are never changed
-function mount3d(){const slot=$id('cmpvwslot'),s=V.sid&&rec(V.sid);
+function mount3d(){const slot=$id('cmpvwslot'),s=worldView?HWWorldStairs.selected:V.sid&&rec(V.sid);
   if(!slot||!s){if(P3.ctl&&P3.shown){P3.ctl.hide();P3.shown=''}return}
   if(!P3.host){P3.host=D0.createElement('div');P3.host.className='cmpvwhost';P3.host.innerHTML='<div class="cmpvwcv"></div><div class="cmpvwmsg" data-loading="1">Loading the 3D model…</div>'}
   if(P3.host.parentNode!==slot)slot.appendChild(P3.host);
@@ -363,7 +363,7 @@ function weather(){const L=typeof HWLive!=='undefined'?HWLive:null;if(!L)return'
     +(bd?'Haze '+esc(bd.k.toLowerCase())+' (PM2.5 '+Math.round(a.pm2_5)+' µg/m³)':'')+'</p>'+note+'</div>'}
 let worldView=false;
 function page(){
-  if(worldView){Promise.resolve().then(()=>HWWorldStairs.mount(loadModule,keep));return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
+  if(worldView){Promise.resolve().then(()=>{HWWorldStairs.mount(loadModule,keep);mount3d()});return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
   Promise.resolve().then(()=>{mount();mount3d()});
   return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'"><p>The campus staircases on one map. Tap a marker, or search on the map, to pick a staircase: its Details are where you log a climb or a workout, see how its data was gathered, and your own climbs there.</p>'
     +(!why()?'<div class="row"><button type="button" class="g" data-a="cmpworld">Explore world stairs</button></div>':'')
@@ -391,16 +391,16 @@ function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid
 HWEvents.on('activity:checkin',e=>{if(!e||!rec(e.sid))return;V.sid=e.sid;V.grp=null;V.tab='det';V.fly=placed(rec(e.sid));persist();if(S.v==='campus')setTimeout(()=>{if(S.v==='campus')keep()},0)});
 function pickGroup(key){if(!points().some(g=>g.key===key))return;V.grp=key;V.sid=null;V.tab='det';V.fly=false;keep();toDet()}
 acts.cmpworld=()=>{if(why())return;HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
-acts.cmpkmku=()=>{HWWorldStairs.destroy();worldView=false;keep()};
+acts.cmpkmku=()=>{unmount3d();HWWorldStairs.destroy();worldView=false;keep()};
 acts.cmpgo=()=>go('campus');
-acts.cmppick=d=>pick(d.id,d.from==='find'?'find':'list');
-acts.cmptab=d=>{V.tab=d.t==='det'?'det':'list';keep();if(V.tab==='list'&&onMap()){const e=$id('cmppane');if(e)e.scrollIntoView({block:'start'})}};
+acts.cmppick=d=>worldView?HWWorldStairs.pickCampus(d.id):pick(d.id,d.from==='find'?'find':'list');
+acts.cmptab=d=>{if(worldView)return HWWorldStairs.closeSheet();V.tab=d.t==='det'?'det':'list';keep();if(V.tab==='list'&&onMap()){const e=$id('cmppane');if(e)e.scrollIntoView({block:'start'})}};
 acts.hudsheetopen=()=>openSheet(null,'half');
 acts.cmpfilt=d=>{if(FILTERS.indexOf(d.f)<0)return;V.f=d.f;keep()};
 acts.cmpqx=()=>{V.q='';keep();const q=$id('cmpq');if(q)q.focus()};
 acts.cmpclear=()=>{V.sid=V.grp=null;V.tab='list';keep()};
 acts.cmpstair=d=>{if(!rec(d.id))return;pick(d.id,'list');const l=$id('cmplog');if(l)l.scrollIntoView({block:'start'})};
-acts.cmpshow=()=>{const k=selKey();if(k&&M.ctl)M.ctl.flyToGroup(k)};
+acts.cmpshow=()=>{if(worldView)return HWWorldStairs.pickCampus(HWWorldStairs.selected?.id);const k=selKey();if(k&&M.ctl)M.ctl.flyToGroup(k)};
 acts.cmpmode=d=>{V.mode=d.m==='realistic'?'realistic':'fantasy';if(M.ctl)M.ctl.setMode(V.mode);persist();const c=$id('cmpcard');if(!c||!onMap())return keep();c.dataset.mode=V.mode;D0.querySelectorAll('.cmpmode').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===V.mode)));mount3d();if(HWCampusHud.state.leg)keep()};
 acts.cmprotl=()=>{if(M.ctl)M.ctl.map.easeTo({bearing:M.ctl.map.getBearing()-30,duration:HWUI.reduced()?0:400})};acts.cmprotr=()=>{if(M.ctl)M.ctl.map.easeTo({bearing:M.ctl.map.getBearing()+30,duration:HWUI.reduced()?0:400})};
 acts.cmpzin=()=>{if(M.ctl)M.ctl.zoom(1)};acts.cmpzout=()=>{if(M.ctl)M.ctl.zoom(-1)};acts.cmpnorth=()=>{if(M.ctl)M.ctl.north()};
@@ -462,6 +462,6 @@ addEventListener('pagehide',()=>{if(M.ctl)persist()});
 /* Layout and the panel (they work without the map). The map's own pieces (markers, clusters, labels) are in
    observatory/observatory.css. The map stage takes the mode's colour tokens; the panel keeps the app's theme. */
 // the styles are in v6-campus-css.js (kept apart so each file stays under the 64 KB limit of tests/00-fidelity)
-return{avatarUrl:avUrl,points,unmapped,focus,show,openLog,why,openSheet,closeSheet,here,redraw:()=>keep(),hudParts:()=>({items:ctls(),find:finder(),legend:legend()}),get selected(){return V.sid},get map(){return M.ctl},get viewer(){return P3.ctl},
+return{details,preview,avatarUrl:avUrl,points,unmapped,focus,show,openLog,why,openSheet,closeSheet,here,redraw:()=>keep(),hudParts:()=>({items:ctls(),find:finder(),legend:legend()}),get selected(){return V.sid},get map(){return M.ctl},get viewer(){return P3.ctl},
   get me(){return{st:ME.st,far:ME.far,follow:ME.follow,choose:ME.choose,avatar:avGet(),last:ME.last}},
   get state(){return{sid:V.sid,grp:V.grp,mode:V.mode,full:V.full,vw:V.vw,v3:P3.st,shown:P3.shown,tab:V.tab,f:V.f,q:V.q,terr:V.terr,bld:V.bld,cam:V.cam,map:M.st,msg:M.msg,me:V.me,err:V.err}}}})();

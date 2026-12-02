@@ -1,3 +1,4 @@
+import {addExploration,showTerritory,explored,visit,walkingLoop,inMalaysia} from './exploration.js';
 import { worldCampus } from './world-campus.js';
 import { buildingProtocol } from './building-tiles.js';
 import { worldAtmosphere } from './world-atmosphere.js';
@@ -40,7 +41,7 @@ function tileFeature(x, y) {
   };
 }
 
-export function createWorld({ container, browse, select, basemap, gridStatus }) {
+export function createWorld({ container, browse, select, basemap, gridStatus, explorationStatus, photoFor }) {
   const ML = window.maplibregl;
   const performanceMode = document.documentElement.classList.contains('hw-q-performance');
   const fitGlobe = () => overviewZoom + Math.log2(Math.min(1, Math.max(240, Math.min(container.clientWidth, container.clientHeight)) / 480));
@@ -61,10 +62,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       layers: [
         { id: 'background', type: 'background', paint: { 'background-color': '#29395c' } },
         { id: 'cluster', type: 'circle', source: 'stairs', filter: ['has','point_count'],
-          paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } },
-        { id: 'stop', type: 'symbol', source: 'stairs', filter: ['!', ['has','point_count']],
-          layout: { 'icon-image': ['get','icon'], 'icon-allow-overlap': true },
-          paint: { 'icon-opacity': 0 } }
+          paint: { 'circle-radius': 14, 'circle-color': '#735bd1', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } }
       ]
     }
   });
@@ -72,19 +70,20 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   map.addControl(new ML.AttributionControl({ compact: true }), 'bottom-right');
   map.addControl(new ML.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
   map.addControl(new ML.ScaleControl(), 'bottom-left');
-  let ready = false, gone = false, rows = [], lastData, stopLayer = null, loadingStops = false, modelKeys = '';
+  let ready = false, gone = false, rows = [], lastData;
   let avatar, avatarMarker, avatarFix, avatarVersion = 0;
   let in3D = true, terrainFailed = false, closeView = false;
   let gridOn = false, gridCell = '', gridBounds = '';
   let canopyTimer, canopySignature = '';
   const altitude = (lng, lat) => map.queryTerrainElevation([lng,lat]) || 0;
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches ||
+  let slowFrames=0, constrained=false, frameAt=0;
+  const reduced = () => constrained || matchMedia('(prefers-reduced-motion: reduce)').matches ||
     /\bhw-(still|q-performance)\b/.test(document.documentElement.className);
   let following = false, lighting, contourTimer;
   const mode = () => HWCampus.state.mode;
   const buildings = buildingProtocol(ML,() => map.getSource('buildings')?.tiles?.[0]);
   let skyLighting;
-  const campus = worldCampus(map,ML,{mode,in3D:() => in3D,performanceMode,lighting:() => skyLighting});
+  const campus = worldCampus(map,ML,{in3D:() => in3D,lighting:() => skyLighting});
   const atmosphere = worldAtmosphere(map,container,{ mode,reduced,performanceMode,position:() => avatarFix,
     illuminate(value,palette) { lighting = value; skyLighting = palette; avatar?.light(value); campus.light(); } });
   function scheduleContours() {
@@ -110,7 +109,11 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   async function showAvatar(lng, lat, path, fix = {}) {
     const version = ++avatarVersion;
     const first = !avatarFix;
-    avatarFix = { lng, lat };
+    avatarFix = { ...fix,lng,lat,time:Date.now() };
+    if (fix.source==='gps' && visit(avatarFix)) {
+      if (!map.isMoving()) showTerritory(map);
+      explorationStatus?.(explored());
+    }
     if (first) following = true;
     if (!avatar?.ready) {
       avatarMarker ||= new ML.Marker({ color:'#9067db', opacityWhenCovered:'1' }).setLngLat([lng,lat]).addTo(map);
@@ -144,22 +147,53 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     } catch (_) { /* The position marker remains usable. */ }
   }
   const heartButtons = new Map();
-  const unsubscribeMotion = HWEvents.on('motion:changed', () => { stopLayer?.replace(); if (avatarFix) avatar?.show(closeView); atmosphere.update(); });
+  let stopChooser;
+  const unsubscribeMotion = HWEvents.on('motion:changed', () => { if (avatarFix) avatar?.show(closeView); atmosphere.update(); });
   const individualStops = ['!', ['has','point_count']];
-  function updateStopModels(visible) {
-    if (!stopLayer?.ready) return;
-    const center = map.getCenter().lng;
-    const models = visible.map(row => ({ key: row.id, id: row.id, lng: wrapNear(row.lng,center), lat: row.lat, cat: category(row), dx: 0 }));
-    models.sort((a, b) => a.id.localeCompare(b.id));
-    const key = JSON.stringify(models);
-    if (key === modelKeys) return;
-    modelKeys = key;
-    stopLayer.set(models);
-  }
   function removeMissingHearts(ids) {
     for (const [id, marker] of heartButtons) {
       if (!ids.has(id)) { marker.remove(); heartButtons.delete(id); }
     }
+  }
+  function openStop(row, event) {
+    stopChooser?.remove();
+    const overlapping = event.detail ? rows.filter(item => {
+      const box=heartButtons.get(item.id)?.getElement().getBoundingClientRect();
+      return box && event.clientX>=box.left && event.clientX<=box.right &&
+        event.clientY>=box.top && event.clientY<=box.bottom;
+    }) : [row];
+    if (overlapping.length<2) return select(row);
+    const list=document.createElement('div');
+    list.className='world-stop-choices';
+    for (const item of overlapping) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='g';
+      button.textContent=item.name;
+      button.onclick=()=>{stopChooser.remove();select(item);};
+      list.append(button);
+    }
+    stopChooser=new ML.Popup({offset:38,maxWidth:'220px'}).setLngLat([row.lng,row.lat]).setDOMContent(list).addTo(map);
+  }
+  function setBadge(button, row) {
+    if (row.has_photo && !row.photo && !button.dataset.requested) {
+      button.dataset.requested='1';
+      photoFor(row.id).then(src=>{
+        if(src && button.isConnected) {row.photo=src;setBadge(button,row);}
+        else if(!src) delete button.dataset.requested;
+      });
+    }
+    if (button.firstChild && (!row.photo || button.querySelector('img')?.getAttribute('src') === row.photo)) return;
+    const badge = document.createElement('span');
+    badge.className = 'world-heart';
+    badge.style.backgroundColor = colours[category(row)];
+    if (row.photo) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = row.photo;
+      badge.append(img);
+    }
+    button.replaceChildren(badge);
   }
   const visibleStops = () => {
     if (!ready || gone || !rows.length) return;
@@ -179,7 +213,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     });
     removeMissingHearts(new Set(visible.map(row => row.id)));
     for (const row of visible) {
-      if (heartButtons.has(row.id)) continue;
+      const existing = heartButtons.get(row.id);
+      if (existing) { setBadge(existing.getElement(), row); continue; }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'g world-heart-button';
@@ -188,13 +223,12 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       btn.onclick = e => {
         e.stopPropagation();
         const current = rows.find(item => item.id === row.id);
-        if (current) { stopLayer?.select(row.id); select(current); }
+        if (current) openStop(current,e);
       };
-      heartButtons.set(row.id, new ML.Marker({ element:btn, offset:[0,-24], opacityWhenCovered:'1' })
+      setBadge(btn,row);
+      heartButtons.set(row.id, new ML.Marker({ element:btn, anchor:'bottom', pitchAlignment:'viewport', rotationAlignment:'viewport' })
         .setLngLat([row.lng,row.lat]).addTo(map));
-      btn.setAttribute('aria-label', 'Open stop: ' + row.name);
     }
-    updateStopModels(visible);
   };
   const refresh = () => { if (ready && !gone) browse(viewport(map.getBounds())); };
   function updateTerrain() {
@@ -263,6 +297,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     if (!ready || gone || updateView()) return;
     updateTerrain();
     updateGrid();
+    showTerritory(map);
     scheduleContours();
     atmosphere.update();
     campus.update();
@@ -271,7 +306,16 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   });
   let lastVisibilityCheck = 0;
   map.on('render', () => {
-    const now = performance.now();
+    const now = performance.now(), elapsed=now-frameAt;
+    frameAt=now;
+    if (!constrained && !document.hidden && map.isMoving()) {
+      slowFrames = elapsed>34 && elapsed<250 ? slowFrames+1 : 0;
+      if (slowFrames>=12) {
+        constrained=true;
+        if(map.getLayer('world-shadows')) map.setLayoutProperty('world-shadows','visibility','none');
+        atmosphere.update();
+      }
+    }
     if (now - lastVisibilityCheck >= 100) {
       lastVisibilityCheck = now;
       visibleStops();
@@ -326,18 +370,11 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
   map.on('load', () => {
     if (gone) return;
     if (!in3D) map.setProjection({ type:'mercator' });
-    const heart = ['.##.##.','#######','#######','.#####.','..###..','...#...'];
-    for (const [id, color] of Object.entries(colours).map(([c,color]) => ['heart-'+c,color])) {
-      const c = document.createElement('canvas');
-      c.width = c.height = 24;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = color;
-      heart.forEach((row,y) => [...row].forEach((pixel,x) => { if (pixel === '#') ctx.fillRect(1+x*3,3+y*3,3,3); }));
-      map.addImage(id, ctx.getImageData(0,0,24,24));
-    }
     ready = true;
     refresh();
     addWorldScenery(map,{ in3D, performanceMode,buildingUrl:buildings.url });
+    addExploration(map);
+    explorationStatus?.(explored());
     atmosphere.update();
     updateTerrain();
     map.addSource('world-grid', { type:'geojson', data:empty() });
@@ -351,48 +388,14 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     }, 'cluster');
     updateGrid();
   });
-  function loadStops() {
-    if (loadingStops) return;
-    loadingStops = true;
-    const fallback = () => {
-      stopLayer = null;
-      if (!gone) map.setPaintProperty('stop', 'icon-opacity', 1);
-    };
-    import('./stops3d.js').then(({ createStopLayer }) => {
-      if (gone) return;
-      stopLayer = createStopLayer({
-        ML, url: new URL('../assets/models/heart-stop.glb', import.meta.url).href,
-        colours,
-        heightAt: altitude, terrainOn: () => !!map.getTerrain(), shown: () => true,
-        floating: true, motion: () => !HWUI.reduced(),
-        ambient: () => true, night: () => lighting?.night > .5, glowStrength: 0.32,
-        onReady: () => {
-          if (gone) return;
-          container.classList.add('world-stops3d');
-          modelKeys = '';
-          visibleStops();
-        },
-        onError: fallback
-      });
-      map.addLayer(stopLayer);
-    }).catch(fallback);
-  }
   map.on('click', e => {
     if (!ready || gone) return;
-    const { x, y } = e.point;
-    if (map.queryRenderedFeatures(e.point, { layers:['cluster'] }).length) return;
-    const [hit] = map.queryRenderedFeatures([[x-16,y-12],[x+16,y+48]], { layers:['stop'] });
-    const row = hit && rows.find(row => row.id === hit.properties.id);
-    if (row) {
-      stopLayer?.select(row.id);
-      select(row);
-    } else if (gridOn && gridBounds) {
-      const column = tileColumn(wrap(e.lngLat.lng));
-      const key = gridZoom + '/' + column + '/' + tileRow(e.lngLat.lat);
-      gridCell = gridCell === key ? '' : key;
-      map.setFilter('world-grid-selection', ['==',['get','key'],gridCell]);
-      updateGrid();
-    }
+    if (!gridOn || !gridBounds || map.queryRenderedFeatures(e.point, { layers:['cluster'] }).length) return;
+    const column = tileColumn(wrap(e.lngLat.lng));
+    const key = gridZoom + '/' + column + '/' + tileRow(e.lngLat.lat);
+    gridCell = gridCell === key ? '' : key;
+    map.setFilter('world-grid-selection', ['==',['get','key'],gridCell]);
+    updateGrid();
   });
   map.on('click','cluster', async e => {
     const feature = e.features[0];
@@ -402,7 +405,36 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     } catch (_) { /* The viewport may have changed before expansion. */ }
   });
   return {
-    map, refresh,
+    map, refresh,visit,inMalaysia,
+    loop:(km,signal)=>walkingLoop(avatarFix,km,map,signal),
+    showLoop(route) {
+      const data={type:'Feature',properties:{},geometry:{type:'LineString',coordinates:route.line}};
+      if(map.getSource('quest')) map.getSource('quest').setData(data);
+      else {map.addSource('quest',{type:'geojson',data});map.addLayer({id:'quest-path',type:'line',source:'quest',paint:{'line-width':4,'line-color':'#8053b4'}},'cluster');}
+      const bounds=new ML.LngLatBounds();
+      route.line.forEach(p=>bounds.extend(p));
+      following=false;
+      map.fitBounds(bounds,{padding:40,duration:reduced()?0:500});
+    },
+    checkShrine(){
+      if (!avatarFix || Date.now()-avatarFix.time>60000 || !(avatarFix.accuracy<=35) || !inMalaysia(avatarFix.lng,avatarFix.lat)) return 'Use your location in Malaysia and wait for an accurate fix.';
+      const found=['poi-shrines','lake-shrines'].flatMap(id=>{
+        const layer=map.getLayer(id);
+        return layer ? map.querySourceFeatures('buildings',{sourceLayer:layer.sourceLayer,filter:map.getFilter(id)}) : [];
+      }).map(f=>({f,d:HWGps.dist(avatarFix.lat,avatarFix.lng,f.geometry.coordinates[1],f.geometry.coordinates[0])}))
+        .filter(item=>item.d<=50).sort((a,b)=>a.d-b.d)[0]?.f;
+      if(!found) return 'Walk within 50 metres of a marked shrine and zoom in to check in.';
+      const kind=found.properties.subclass || found.properties.class;
+      const key=kind+'@'+found.geometry.coordinates.map(v=>v.toFixed(4)).join(',');
+      const visited=st.ex.shrines ||= {}, name=found.properties.name || kind;
+      if(visited[key]) return name+' · Already discovered.';
+      visited[key]=1;gain(5,'Discovered '+String(name).replace(/[<>&]/g,''));save();
+      return name+' · Shrine discovered (+5 XP).';
+    },
+    focusStop(row) {
+      following = false;
+      map.easeTo({center:[wrapNear(row.lng,map.getCenter().lng),row.lat],zoom:Math.max(17,map.getZoom()),duration:reduced()?0:550});
+    },
     showAvatar, hideAvatar,
     heartOffset(row) {
       const q = map.project([wrapNear(row.lng,map.getCenter().lng),row.lat]);
@@ -412,7 +444,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       in3D = on;
       if (ready) map.setProjection({ type:on ? 'globe' : 'mercator' });
       for (const layer of ['world-buildings','world-building-parts','world-rooftops','world-part-rooftops','world-shadows','world-trees','world-contours']) {
-        if (map.getLayer(layer)) map.setLayoutProperty(layer,'visibility',on ? 'visible' : 'none');
+        if (map.getLayer(layer)) map.setLayoutProperty(layer,'visibility',on && !(layer==='world-shadows' && constrained) ? 'visible' : 'none');
       }
       updateTerrain();
       campus.update();
@@ -423,7 +455,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     releaseFollow() { following = false; },
     overview() {
       following = false;
-      map.easeTo({ zoom:fitGlobe(), pitch:0, bearing:0, duration:reduced() ? 0 : 600 });
+      map.easeTo({ center:[104,4], zoom:fitGlobe(), pitch:0, bearing:0, duration:reduced() ? 0 : 600 });
     },
     setGrid(on) {
       gridOn = on;
@@ -436,19 +468,16 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
     show(stops) {
       rows = stops;
       if (!ready) return;
-      if (rows.length) loadStops();
+      visibleStops();
       const data = { ...empty(), features: rows.map(row => ({
         type: 'Feature', geometry: { type: 'Point', coordinates: [row.lng,row.lat] },
-        properties: { id: row.id, icon: 'heart-'+category(row) }
+        properties: { id: row.id }
       })) };
       const key = JSON.stringify(data);
       if (key !== lastData) {
         lastData = key;
         map.getSource('stairs').setData(data);
-        if (!rows.length) {
-          removeMissingHearts(new Set());
-          updateStopModels([]);
-        }
+        if (!rows.length) removeMissingHearts(new Set());
       }
     },
     destroy() {
@@ -463,6 +492,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus }) 
       window.removeEventListener('offline',connectivity);
       clearTimeout(canopyTimer);
       hideAvatar();
+      stopChooser?.remove();
       for (const marker of heartButtons.values()) marker.remove();
       heartButtons.clear();
       container.remove();
