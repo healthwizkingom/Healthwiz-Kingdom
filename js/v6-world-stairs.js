@@ -4,7 +4,7 @@ const HWWorldStairs = (() => {
   let results = [], workout = false, message = '', tileMessage = '', locationMessage = '';
   let view3D = true, gridOn = false, gridMessage = '';
   let progress='', routeMessage='', route=null, routeRequest;
-  let sheet = false, refreshTimer, unsubscribe, flushing = false;
+  let shown = false, sheet = false, refreshTimer, unsubscribe, flushing = false;
   const photos = new Map(), cache = new Map();
   const queuePrefix = () => 'hw:stair:' + HWCloud.who() + ':';
   function pending() {
@@ -39,7 +39,7 @@ const HWWorldStairs = (() => {
     } finally { flushing = false; cache.clear(); controller?.refresh(); }
   }
   function refreshLive() {
-    if (!controller || document.hidden) return;
+    if (!shown || !controller || document.hidden) return;
     if (pending().length) flush();
     else {cache.clear();controller.refresh();}
   }
@@ -340,12 +340,14 @@ const HWWorldStairs = (() => {
     redraw = repaint;
     const slot = el('slot');
     if (!slot) return;
+    shown=true;
     const nextPanel=el('submit-panel');
     if (nextPanel && submissionPanel && nextPanel!==submissionPanel) nextPanel.replaceWith(submissionPanel);
     else submissionPanel=nextPanel;
     bind();
     if (host) {
       if (host.parentNode !== slot) slot.append(host);
+      controller?.setActive(true);
       document.documentElement.classList.toggle('cmp-fs', full);
       // MapLibre already observes container-size changes. A dialog redraw does not resize the map.
       paint();
@@ -369,12 +371,13 @@ const HWWorldStairs = (() => {
       } });
       if (generation !== loadGeneration) { next.destroy(); return; }
       controller = next;
+      next.setActive(shown);
       unsubscribe = HWCloud.watchStairs(refreshLive);
       refreshTimer = setInterval(refreshLive,15000);
       window.addEventListener('online',refreshLive);
       document.addEventListener('visibilitychange',refreshLive);
-      if (pending().length) flush();
-      document.documentElement.classList.toggle('cmp-fs', full);
+      if (shown && pending().length) flush();
+      document.documentElement.classList.toggle('cmp-fs', shown && full);
 
     } catch (_) {
       if (generation !== loadGeneration) return;
@@ -521,7 +524,19 @@ const HWWorldStairs = (() => {
     el('map-menu')?.querySelector('summary')?.focus({preventScroll:true});
   }
   return { html, mount, openSheet, pickCampus(id){pick(results.find(r=>r.id===id));},
-    get selected(){return selected;}, closeSheet, destroy() {
+    get selected(){return selected;}, closeSheet,
+    suspend() {
+      shown=false;
+      sheet=false;
+      ++pickGeneration;
+      routeRequest?.abort();
+      stopLocating();
+      locationMessage='';
+      controller?.setActive(false);
+      document.documentElement.classList.remove('cmp-fs');
+    },
+    destroy() {
+    shown=false;
     unsubscribe?.();
     clearInterval(refreshTimer);
     window.removeEventListener('online',refreshLive);

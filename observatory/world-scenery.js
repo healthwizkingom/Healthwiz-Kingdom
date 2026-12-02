@@ -160,49 +160,17 @@ export function addWorldScenery(map, { in3D, performanceMode, buildingUrl }) {
   const structures = (id,type,paint,extras) => add({ id,type,source:'world-structures','source-layer':'building',paint,filter:visible,...extras });
   structures('world-building-footprints','fill',{ 'fill-color':stone,'fill-outline-color':'#a99892' },{ minzoom:13 });
   const layout = { visibility:in3D ? 'visible' : 'none' };
-  if (!performanceMode) structures('world-shadows','fill',{
-    'fill-color':'#484254','fill-opacity':0.24,'fill-translate':[2,3],'fill-translate-anchor':'map'
-  },{ minzoom:15,layout });
   const walls = { 'fill-extrusion-color':stone,'fill-extrusion-vertical-gradient':true,
+    'fill-extrusion-opacity':atZoom(15,0,15.55,1),
     'fill-extrusion-base':['coalesce',['get','min_height'],['get','render_min_height'],0],
     'fill-extrusion-height':height };
-  structures('world-buildings','fill-extrusion',walls,{ minzoom:14,layout,
+  structures('world-buildings','fill-extrusion',walls,{ minzoom:15,layout,
     filter:['all',visible,['!=',['get','has_parts'],true]] });
-  structures('world-building-parts','fill-extrusion',walls,{ minzoom:14,layout,'source-layer':'building_part' });
-  if (!performanceMode) {
-    for (const [layer,id] of [['building','world-rooftops'],['building_part','world-part-rooftops']]) {
-      structures(id,'fill-extrusion',{
-        'fill-extrusion-color':['interpolate',['linear'],height,3,'#a77464',12,'#bc9b82',40,'#b5b8bf'],
-        'fill-extrusion-base':height,'fill-extrusion-height':['+',height,.35]
-      },{ minzoom:16,layout,'source-layer':layer,filter:layer === 'building' ?
-        ['all',visible,['!=',['get','has_parts'],true]] : visible });
-    }
-  }
-  const facade = document.createElement('canvas');
-  facade.width = facade.height = 32;
-  const face = facade.getContext('2d');
-  face.fillStyle = '#606574'; face.fillRect(0,0,32,32);
-  for (let y = 3; y < 32; y += 8) for (let x = 2; x < 32; x += 8) {
-    face.fillStyle = (x + y) % 3 ? '#898579' : '#edc48e';
-    face.fillRect(x,y,3,2);
-  }
-  map.addImage('world-evening-windows',face.getImageData(0,0,32,32));
+  structures('world-building-parts','fill-extrusion',walls,{ minzoom:15,layout,'source-layer':'building_part' });
   if (!performanceMode) {
     map.addSource('world-isolines',{ type:'geojson',data:featureCollection([]) });
     add({ id:'world-contours',type:'line',source:'world-isolines',minzoom:12,
       paint:{ 'line-width':0.8,'line-color':'#776c58','line-opacity':0.35 } });
-  }
-
-  if (!performanceMode) {
-    map.addSource('world-canopies', { type:'geojson', data:featureCollection([]) });
-    add({
-      id:'world-trees', type:'fill-extrusion', source:'world-canopies', minzoom:15,
-      layout:{ visibility:in3D ? 'visible' : 'none' },
-      paint:{
-        'fill-extrusion-color':['get','color'], 'fill-extrusion-base':['get','base'],
-        'fill-extrusion-height':['get','top'], 'fill-extrusion-opacity':1
-      }
-    });
   }
 
   const largePlace = ['match',kind,['continent','country','state','city'],true,false];
@@ -272,77 +240,3 @@ function addLandmarkIcons(map) {
 }
 
 const featureCollection = features => ({ type:'FeatureCollection', features });
-const spacing = 0.00024;
-const maxTrees = 180;
-
-function insideRing(x,y,ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [ax,ay] = ring[i], [bx,by] = ring[j];
-    if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) inside = !inside;
-  }
-  return inside;
-}
-
-function canopy(x,y,seed) {
-  const tall = 7 + random(seed + 13) * 6;
-  const radius = 0.000025 + random(seed + 73) * 0.000018;
-  const lngScale = 1 / Math.max(0.2,Math.cos(y * Math.PI / 180));
-  const crown = (size,base,top,color,sides) => {
-    const ring = Array.from({ length:sides },(_,i) => {
-      const angle = i / sides * Math.PI * 2 + seed;
-      return [x + Math.cos(angle) * size * lngScale,y + Math.sin(angle) * size];
-    });
-    ring.push(ring[0]);
-    return { type:'Feature', geometry:{ type:'Polygon', coordinates:[ring] }, properties:{ base,top,color } };
-  };
-  return [
-    crown(radius * 0.17,0,tall * 0.44,'#775c49',5),
-    crown(radius,tall * 0.36,tall * 0.78,'#467953',7),
-    crown(radius * 0.67,tall * 0.76,tall,'#6b9b63',6)
-  ];
-}
-
-// A fixed grid keeps the same decorative trees when tiles arrive or the map pans.
-// Limit the sampled area and the instance count even when a large forest fills the view.
-export function worldCanopies(features, center, bounds) {
-  const lonRadius = 0.013 / Math.max(0.3,Math.cos(center.lat * Math.PI / 180));
-  const local = [
-    Math.max(bounds.getWest(),center.lng - lonRadius), Math.max(bounds.getSouth(),center.lat - 0.013),
-    Math.min(bounds.getEast(),center.lng + lonRadius), Math.min(bounds.getNorth(),center.lat + 0.013)
-  ];
-  const trees = new Map();
-  for (const { geometry } of features) {
-    const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] :
-      geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
-    for (const rings of polygons) {
-      const [outline,...holes] = rings;
-      if (!outline?.length) continue;
-      const shift = Math.round((center.lng - outline[0][0]) / 360) * 360;
-      let [west,south,east,north] = [Infinity,Infinity,-Infinity,-Infinity];
-      for (const [lon,lat] of outline) {
-        west = Math.min(west,lon + shift); east = Math.max(east,lon + shift);
-        south = Math.min(south,lat); north = Math.max(north,lat);
-      }
-      const x0 = Math.floor(Math.max(west,local[0]) / spacing), x1 = Math.floor(Math.min(east,local[2]) / spacing);
-      const y0 = Math.floor(Math.max(south,local[1]) / spacing), y1 = Math.floor(Math.min(north,local[3]) / spacing);
-      for (let yi = y0; yi <= y1; yi++) for (let xi = x0; xi <= x1; xi++) {
-        const key = xi + '/' + yi;
-        if (trees.has(key)) continue;
-        const seed = xi * 17.7 + yi * 3.91;
-        const x = (xi + 0.17 + 0.66 * random(seed)) * spacing;
-        const y = (yi + 0.17 + 0.66 * random(seed + 1)) * spacing;
-        if (x < local[0] || y < local[1] || x > local[2] || y > local[3]) continue;
-        const longitude = x - shift;
-        if (longitude >= 100.5365 && longitude <= 100.5404 && y >= 5.3481 && y <= 5.3536 &&
-          insideRing(longitude,y,campus.coordinates[0])) continue;
-        if (!insideRing(x - shift,y,outline) || holes.some(ring => insideRing(x - shift,y,ring))) continue;
-        trees.set(key,{ x,y,seed,distance:(x - center.lng)**2 + (y - center.lat)**2 });
-      }
-    }
-  }
-  const byPosition = (a,b) => a.x - b.x || a.y - b.y;
-  const closest = [...trees.values()]
-    .sort((a,b) => a.distance - b.distance || byPosition(a,b)).slice(0,maxTrees).sort(byPosition);
-  return featureCollection(closest.flatMap(({ x,y,seed }) => canopy(x,y,seed)));
-}

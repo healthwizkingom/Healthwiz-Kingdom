@@ -192,22 +192,6 @@ html .cmpcard .stm:is(:hover,:active,:focus-visible) { background:none; box-shad
 .world-key .m2 { background:#c98a0b; }
 .world-key .m3 { background:#cc3f35; }
 
-.world-weather { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-.world-weather::before,.world-weather::after { content:""; position:absolute; pointer-events:none; }
-.world-weather[data-effect="spores"]::before {
-  inset:-48px; background:radial-gradient(2px 2px at 23px 30px,#ffeaa4 50%,transparent),
-    radial-gradient(3px 3px at 78px 88px,#acf5beaa 45%,transparent);
-  background-size:129px 113px,177px 149px; animation:world-spores 7s ease-in-out infinite alternate;
-}
-.world-weather[data-effect="rain"]::before {
-  inset:-55px; opacity:.32; background:linear-gradient(108deg,transparent 47%,#e2f4ff 50%,transparent 54%) 0 0/15px 23px;
-  mask-image:repeating-linear-gradient(transparent 0 16px,#000 17px 21px,transparent 22px 47px);
-  animation:world-rain .85s linear infinite;
-}
-.world-weather[data-effect="rain"]::after { inset:0; background:linear-gradient(#ccd6e333,transparent 65%); }
-@keyframes world-spores { to { transform:translate(23px,-34px); opacity:.4; } }
-@keyframes world-rain { to { transform:translate(-15px,47px); } }
-@media (prefers-reduced-motion:reduce) { .world-weather::before { animation:none!important; } }
 .world-stairs .cmpfull .maplibregl-ctrl-bottom-right { bottom:max(76px,env(safe-area-inset-bottom)); }
 
 .world-stairs .world-preview {max-width:100%;max-height:200px;object-fit:contain;}

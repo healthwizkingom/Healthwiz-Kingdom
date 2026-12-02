@@ -29,14 +29,10 @@ function nightTile(now) {
   return canvas.toDataURL();
 }
 
-export function worldAtmosphere(map,container,{ mode, reduced, performanceMode, position, illuminate }) {
-  const weather = document.createElement('div');
-  weather.className = 'world-weather';
-  weather.setAttribute('aria-hidden','true');
-  map.getCanvasContainer().append(weather);
-  let signature, minute = -1, regions = HWKingdom.all();
+export function worldAtmosphere(map,{mode,performanceMode,active,position,illuminate}) {
+  let signature, minute = -1;
   function update() {
-    if (document.hidden || !map.getLayer('world-road-glow')) return;
+    if (!active() || document.hidden || !map.getLayer('world-road-glow')) return;
     const now = new Date(), clock = Math.floor(+now/60000);
     if (clock !== minute && map.getZoom() < 7) {
       minute = clock;
@@ -49,12 +45,9 @@ export function worldAtmosphere(map,container,{ mode, reduced, performanceMode, 
       }
     }
     const {lng,lat} = position() || map.getCenter(), look = mode();
-    const effect = look !== 'fantasy' || reduced() ? '' : regions.some(r => r.flourish) ? 'spores' :
-      regions.every(r => r.lv < 2) ? 'rain' : '';
-    const key = [clock,lng.toFixed(1),lat.toFixed(1),look,effect,map.getZoom() >= 12].join('/');
+    const key = [clock,lng.toFixed(1),lat.toFixed(1),look].join('/');
     if (key === signature) return;
     signature = key;
-    weather.dataset.effect = map.getZoom() >= 12 ? effect : '';
     const state = skyState({now,lng,lat}), palette = skyLook(state,look);
     const night = clamp((5-state.alt)/13);
     const [,az,polar] = palette.light.position;
@@ -62,21 +55,13 @@ export function worldAtmosphere(map,container,{ mode, reduced, performanceMode, 
     map.setLight(palette.light);
     illuminate({ az, alt:90-polar, night },palette);
     map.setPaintProperty('world-road-glow','line-opacity',night*(look === 'fantasy' ? .6 : .42));
-    for (const layer of ['world-buildings','world-building-parts']) {
-      map.setPaintProperty(layer,'fill-extrusion-pattern',night > .65 ? 'world-evening-windows' : null);
-    }
     if (map.getLayer('world-relief')) map.setPaintProperty('world-relief','hillshade-illumination-direction',az);
-    if (map.getLayer('world-shadows')) {
-      const length = Math.min(12,3/Math.tan((90-polar)*radians));
-      map.setPaintProperty('world-shadows','fill-translate',[-length*Math.sin(az*radians),length*Math.cos(az*radians)]);
-    }
     if (map.getLayer('world-water-glints')) map.setPaintProperty('world-water-glints','fill-opacity',.12+.16*(1-night));
     // A single translucent layer tones ground, greenery and water together.
     // Road casings, rooftops and labels stay above it.
     map.setPaintProperty('world-ground-dusk','background-opacity',night*.48);
   }
   const timer = setInterval(update,60000);
-  const off = HWEvents.on('kingdom:state',() => { regions = HWKingdom.all(); update(); });
   document.addEventListener('visibilitychange',update);
-  return { update,destroy() { clearInterval(timer); off(); document.removeEventListener('visibilitychange',update); weather.remove(); } };
+  return { update,destroy() { clearInterval(timer); document.removeEventListener('visibilitychange',update); } };
 }
