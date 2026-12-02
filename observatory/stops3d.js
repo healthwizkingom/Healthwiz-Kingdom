@@ -17,8 +17,8 @@
 //   * the map must redraw for anything to move, and a redraw is the whole 3D scene, so the animation redraws it 15 times a
 //     second at most while the map is on screen and the page is visible. Reduced motion and still mode hold the 3D heart
 //     in place. The campus animation also pauses in Performance mode or when frames stay slow.
-// The HTML markers stay as the tap targets, labels and selection rings (./map.js hides their drawn heart when this is
-// ready); a marker that is hidden (search, Layers panel, a cluster) hides its stop.
+// Campus HTML markers keep the labels and selection rings. On the world map the
+// model's animated pose drives ray-picking, and the results list supports keyboard access.
 // The glow: a soft halo around the disc (always turned to the viewer) and a pool of light on the ground under it, both in the
 // difficulty colour; they are depth-tested too, so a building in front hides them with the stop.
 import * as THREE from '../vendor/three/three.module.min.js';
@@ -63,6 +63,68 @@ void hwAnim(inout vec3 p, inout vec3 n) {
 
 /** opts: {ML, url, colours, heightAt(lng, lat), terrainOn(), shown(key), motion(), ambient(), night(), floating?, onReady(), onError(e)} */
 export function createStopLayer(opts) {
+  // World stops use the same instanced model with a photo inlay on either face.
+  const photos = new Map();
+  const faceGeometry = opts.floating ? new THREE.CircleGeometry(.22, 30) : null;
+  const worldFrame = new THREE.Matrix4(), worldInverse = new THREE.Matrix4(), pose = new THREE.Matrix4();
+  const clip = new THREE.Matrix4();
+  const photoFront = new THREE.Matrix4().makeTranslation(0, DISC_Y, .098);
+  const photoBack = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, DISC_Y, -.098);
+  let pickGeometry, pickMesh;
+  const raycaster = new THREE.Raycaster(), near = new THREE.Vector3(), far = new THREE.Vector3();
+  const discPoint = new THREE.Vector3();
+  function disposePhoto(entry) {
+    entry.faces.forEach(mesh => scene.remove(mesh));
+    entry.material.map?.dispose();
+    entry.material.dispose();
+    entry.active = false;
+  }
+  function setPhoto(stop, src) {
+    const old = photos.get(stop);
+    if (!opts.floating || old?.src === src) return;
+    if (old) { disposePhoto(old); photos.delete(stop); }
+    if (!src || !map) return;
+    const material = new THREE.MeshBasicMaterial({ toneMapped:false });
+    const faces = [photoFront, photoBack].map(() => {
+      const mesh = new THREE.Mesh(faceGeometry, material);
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      scene.add(mesh);
+      return mesh;
+    });
+    const entry = {src,material,faces,active:true};
+    photos.set(stop,entry);
+    const image = new Image();
+    image.onload = () => {
+      if (!entry.active) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 128;
+      const extent = Math.min(image.naturalWidth,image.naturalHeight);
+      if (!extent) return;
+      canvas.getContext('2d').drawImage(image,(image.naturalWidth-extent)/2,(image.naturalHeight-extent)/2,
+        extent,extent,0,0,128,128);
+      material.map = new THREE.CanvasTexture(canvas);
+      material.map.colorSpace = THREE.SRGBColorSpace;
+      material.needsUpdate = true;
+      map?.triggerRepaint();
+    };
+    // Keep the model's original colored face when an image cannot be decoded.
+    image.src = src;
+  }
+  // The largest singular value of the screen-space Jacobian gives pixels per
+  // local metre at this stop, including perspective and off-center positions.
+  function pixelsPerMetre(matrix, width, height) {
+    const m = matrix.elements, w = m[15];
+    if (w <= 0) return 0;
+    let xx = 0, yy = 0, xy = 0;
+    for (let axis = 0; axis < 12; axis += 4) {
+      const x = (m[axis] - m[12] * m[axis+3] / w) * width / (2*w);
+      const y = (m[axis+1] - m[13] * m[axis+3] / w) * height / (2*w);
+      xx += x*x; yy += y*y; xy += x*y;
+    }
+    return Math.sqrt((xx + yy + Math.hypot(xx-yy,2*xy))/2);
+  }
   let glowTex = null, glowM = {}, poolM = {};
   let renderer, scene, camera, map = null, geos = null, mats = {}, whiteM = null, list = [], sel = null, loaded = false, timer = null, hemi, key;
   let built = null; // the instanced meshes: {body: {1,2,3}, tint: {1,2,3}, white, halo: {1,2,3}, pool: {1,2,3}}
@@ -99,7 +161,7 @@ export function createStopLayer(opts) {
     return g;
   }
   function build() {
-    if (built) { for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { scene.remove(m); m.geometry !== QUAD && m.geometry.dispose(); }); scene.remove(built.white); built.white.geometry.dispose(); }
+    if (built) { for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => { scene.remove(m); m.geometry !== QUAD && m.geometry.dispose(); m.dispose(); }); scene.remove(built.white); built.white.geometry.dispose(); built.white.dispose(); }
     const n = Object.fromEntries(Object.keys(opts.colours).map(c => [c,0]));
     list.forEach((s, gi) => { s.cat = n[s.cat] != null ? s.cat : 2; s.i = n[s.cat]++; s.gi = gi; s.g = new THREE.Object3D(); s.phase = (s.lng * 9173 + s.lat * 7919) % (2 * Math.PI); });
     const inst = (geo, mat, count, order) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, count)); m.count = count; m.frustumCulled = false; m.renderOrder = order || 0; scene.add(m); return m; };
@@ -132,6 +194,7 @@ export function createStopLayer(opts) {
   // the stops are placed in metres east, up and south of their middle (glTF axes), and one matrix takes that to the map's
   // mercator units: placing them in mercator units directly lost metres to 32-bit rounding on the GPU
   function place() { // on the terrain (0 when it is off)
+    if (opts.floating) return;
     const on = opts.terrainOn(), n = list.length || 1, k = Math.PI / 180, R0 = 6371008.8;
     const lng0 = list.reduce((t, s) => t + s.lng, 0) / n, lat0 = list.reduce((t, s) => t + s.lat, 0) / n, kx = k * R0 * Math.cos(lat0 * k), ky = k * R0;
     const mc = opts.ML.MercatorCoordinate.fromLngLat([lng0, lat0], 0), u = mc.meterInMercatorCoordinateUnits();
@@ -182,10 +245,16 @@ export function createStopLayer(opts) {
       document.addEventListener('visibilitychange', vis);
       if (window.IntersectionObserver) { io = new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; loop(); }); io.observe(m.getContainer()); }
       new GLTFLoader().load(opts.url, gltf => {
+        if (map !== m) return;
         const get = n => gltf.scene.getObjectByName(n);
         const b = get('body'), t = get('tint'), w = get('white');
         if (![b, t, w].every(o => o && o.isMesh && o.geometry.getAttribute('_part'))) { opts.onError && opts.onError(new Error('heart-stop.glb has no body, tint and white meshes with parts')); return; }
         geos = { body: prep(b), tint: prep(t), white: prep(w) };
+        if (opts.floating) {
+          pickGeometry = geos.body.clone();
+          pickGeometry.setAttribute('position', geos.body.getAttribute('aDisc'));
+          pickMesh = new THREE.Mesh(pickGeometry,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+        }
         glowTex = glowTexture();
         const std = col => patch(new THREE.MeshStandardMaterial({ color: col, vertexColors: true, roughness: .45, metalness: 0 }));
         whiteM = std(0xffffff);
@@ -196,7 +265,7 @@ export function createStopLayer(opts) {
       }, undefined, e => opts.onError && opts.onError(e));
     },
     render(gl, { defaultProjectionData }) {
-      if (!loaded || !list.length || !built || defaultProjectionData.projectionTransition > 0) return;
+      if (!loaded || !list.length || !built || (!opts.floating && defaultProjectionData.projectionTransition > 0)) return;
       const now = performance.now();
       if (!opts.floating && timer && lastRender && U.hold == null) { // the campus animation pauses when frames stay slow
         const dt = now - lastRender;
@@ -205,7 +274,16 @@ export function createStopLayer(opts) {
       lastRender = now;
       U.uTime.value = U.hold != null ? U.hold : (now - t0) / 1000;
       // The model uses normalized Mercator coordinates, not the map's world-pixel coordinates.
-      camera.projectionMatrix.fromArray(defaultProjectionData.mainMatrix).multiply(model);
+      camera.projectionMatrix.fromArray(defaultProjectionData.mainMatrix);
+      const globe = map.transform.isGlobeRendering;
+      const width = map.getCanvas().clientWidth, height = map.getCanvas().clientHeight;
+      if (opts.floating) {
+        // Keep translations and projection multiplies in double precision
+        // before uploading per-instance matrices to the GPU.
+        worldFrame.fromArray(map.transform.getMatrixForModel(map.getCenter(),0));
+        worldInverse.copy(worldFrame).invert();
+        camera.projectionMatrix.multiply(worldFrame);
+      } else camera.projectionMatrix.multiply(model);
       const z = map.getZoom(), lat = map.getCenter().lat, mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * Math.pow(2, z));
       const t = U.uTime.value, mov = opts.motion(), face = -map.getBearing() * Math.PI / 180;
       // the halos face the camera: from the target, the camera is up by the pitch and back against the bearing
@@ -218,14 +296,38 @@ export function createStopLayer(opts) {
       }
       const sc = PX * mpp; // metres: one fixed size on screen
       for (const s of list) {
-        const shown = opts.shown(s.key); s.g.visible = shown;
-        if (shown) { s.g.scale.setScalar(sc); s.g.position.y = ground(s); }
+        const shown = opts.shown(s.key) && (!globe || !opts.floating || !map.transform.isLocationOccluded(s.location)); s.g.visible = shown;
+        if (shown && !opts.floating) { s.g.scale.setScalar(sc); s.g.position.y = ground(s); }
         const ang = mov ? s.phase + t * (s.key === sel ? 4.2 : .7) : face; // still: the stop faces the viewer
         QY.setFromAxisAngle(UP, ang);
-        if (opts.floating) QY.premultiply(TILT);
+        if (opts.floating) {
+          QY.premultiply(TILT);
+          const h = shown ? ground(s) : 0;
+          pose.fromArray(map.transform.getMatrixForModel(s.location,h)).premultiply(worldInverse);
+          clip.multiplyMatrices(camera.projectionMatrix,pose);
+          const ppm = shown ? pixelsPerMetre(clip,width,height) : 0;
+          const scale = ppm > 0 && Number.isFinite(ppm) ? PX/ppm : 0;
+          const float = mov ? (.11 + .07 * Math.sin(2.5*t+s.phase))*scale : .11*scale;
+          P.set(0,float,0); S.setScalar(scale);
+          M.compose(P,QY,S).premultiply(pose);
+          built.body[s.cat].setMatrixAt(s.i,M); built.tint[s.cat].setMatrixAt(s.i,M); built.white.setMatrixAt(s.gi,M);
+          s.clip = scale ? (s.clip || new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,M) : null;
+          const entry = photos.get(s.key);
+          entry?.faces.forEach((face,index) => {
+            face.visible = !!(scale && entry.material.map);
+            if (face.visible) {
+              face.matrix.multiplyMatrices(M,index ? photoBack : photoFront);
+              face.matrixWorldNeedsUpdate = true;
+            }
+          });
+          P.set(0,float+DISC_Y*scale,0); S.setScalar(scale*1.25);
+          M.compose(P,Q,S).premultiply(pose); built.halo[s.cat].setMatrixAt(s.i,M);
+          P.set(0,.02*scale,0); S.setScalar(scale*1.1);
+          M.compose(P,QF,S).premultiply(pose); built.pool[s.cat].setMatrixAt(s.i,M);
+          continue;
+        }
         const k = shown ? sc : 0, gp = s.g.position;
         const groundY = gp.y;
-        if (opts.floating && mov) gp.y += (.11 + .07 * Math.sin(2.5 * t + s.phase)) * k;
         S.setScalar(k); M.compose(gp, QY, S);
         built.body[s.cat].setMatrixAt(s.i, M); built.tint[s.cat].setMatrixAt(s.i, M); built.white.setMatrixAt(s.gi, M);
         P.set(gp.x, gp.y + DISC_Y * k, gp.z); S.setScalar(k * 1.25); M.compose(P, Q, S); built.halo[s.cat].setMatrixAt(s.i, M);
@@ -248,17 +350,44 @@ export function createStopLayer(opts) {
       if (built) { for (const g of [built.body, built.tint]) Object.values(g).forEach(m => m.geometry.dispose()); built.white.geometry.dispose(); for (const g of [built.body, built.tint, built.halo, built.pool]) Object.values(g).forEach(m => m.dispose()); built.white.dispose(); }
       if (geos) Object.values(geos).forEach(g => g.dispose());
       [whiteM, ...Object.values(mats), ...Object.values(glowM), ...Object.values(poolM)].forEach(mt => mt && mt.dispose());
+      photos.forEach(disposePhoto); photos.clear();
+      faceGeometry?.dispose();
+      pickGeometry?.dispose(); pickMesh?.material.dispose();
       QUAD.dispose(); if (glowTex) glowTex.dispose();
       renderer && renderer.dispose(); loaded = false; map = null; built = null;
     },
     /** The stops: [{key, lng, lat, cat: 1|2|3}]. */
     set(stops) {
-      list = stops.map(s => ({ ...s }));
+      const nextKeys = new Set(stops.map(s => s.key));
+      for (const [key,entry] of photos) if (!nextKeys.has(key)) { disposePhoto(entry); photos.delete(key); }
+      list = stops.map(s => ({ ...s, location: opts.floating ? new opts.ML.LngLat(s.lng,s.lat) : null }));
+      if (opts.floating) stops.forEach(s => setPhoto(s.key,s.photo));
       if (loaded) {
         build();
         if (opts.floating) loop();
       }
       map && map.triggerRepaint();
+    },
+    setPhoto,
+    hasPhoto(key) { return !!photos.get(key)?.material.map; },
+    screenOf(key) {
+      const matrix = list.find(s=>s.key===key)?.clip;
+      if (!matrix || !map) return null;
+      discPoint.set(0,DISC_Y,0).applyMatrix4(matrix);
+      return {x:(1+discPoint.x)*map.getCanvas().clientWidth/2,
+        y:(1-discPoint.y)*map.getCanvas().clientHeight/2};
+    },
+    hitTest(point) {
+      if (!pickMesh || !map) return [];
+      const x=2*point.x/map.getCanvas().clientWidth-1, y=1-2*point.y/map.getCanvas().clientHeight;
+      return list.filter(stop=>{
+        if (!stop.clip) return false;
+        clip.copy(stop.clip).invert();
+        near.set(x,y,-1).applyMatrix4(clip);
+        far.set(x,y,1).applyMatrix4(clip);
+        raycaster.ray.set(near,far.sub(near).normalize());
+        return raycaster.intersectObject(pickMesh,false).length>0;
+      }).map(stop=>stop.key);
     },
     select(k) { sel = k || null; loop(); map && map.triggerRepaint(); },
     /** The terrain was switched, the motion setting, the Layers panel's effects or the look changed. */

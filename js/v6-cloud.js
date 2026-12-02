@@ -256,7 +256,37 @@ const paint=()=>{try{painter()}catch(e){console.error('[HWCloud]',e)}};
 // for js/v6-account.js, js/v6-board.js, js/v6-running.js, js/v6-runboard.js, js/v6-counsel.js: signed-in requests to the
 // same project (errors carry .code like http(), and .status / .body)
 const api=(path,o)=>http(path,o),who=()=>signed()?C.ses.uid:null;
-return{sync,merge,mergeBoth,checkProject,api,who,sendLink,verifyCode,google,settings,signOut,deleteAccount,choose,line,authWhy,
+// Public Realtime broadcast carries no records. Refresh the bounded RPC on receipt.
+function watchStairs(refresh) {
+  let socket, heartbeat, retry, debounce, closed=false;
+  function connect(){
+    if(closed || !configured() || !online() || document.hidden || socket || typeof WebSocket==='undefined') return;
+    const endpoint=new URL(url()+'/realtime/v1/websocket');
+    endpoint.protocol=endpoint.protocol==='https:'?'wss:':'ws:';
+    endpoint.searchParams.set('apikey',key());
+    endpoint.searchParams.set('vsn','1.0.0');
+    const ws=socket=new WebSocket(endpoint), topic='realtime:world-stairs';
+    let ref=0;
+    const send=(room,event,payload)=>ws.send(J({topic:room,event,payload,ref:String(++ref)}));
+    ws.onopen=()=>{
+      send(topic,'phx_join',{config:{broadcast:{ack:false,self:false},presence:{enabled:false},postgres_changes:[],private:false}});
+      heartbeat=setInterval(()=>{if(ws.readyState===WebSocket.OPEN)send('phoenix','heartbeat',{});},25000);
+    };
+    ws.onmessage=e=>{
+      let m;try{m=JSON.parse(e.data)}catch{return}
+      if(m.topic!==topic || m.event!=='broadcast' || m.payload?.event!=='refresh' || debounce)return;
+      debounce=setTimeout(()=>{debounce=null;refresh()},150);
+    };
+    ws.onclose=()=>{socket=null;clearInterval(heartbeat);if(!closed&&!document.hidden)retry=setTimeout(connect,10000)};
+  }
+  function visibility(){if(document.hidden){clearTimeout(retry);socket?.close()}else connect()}
+  addEventListener('online',connect);
+  D.addEventListener('visibilitychange',visibility);
+  connect();
+  return ()=>{closed=true;clearTimeout(debounce);clearTimeout(retry);clearInterval(heartbeat);socket?.close();
+    removeEventListener('online',connect);D.removeEventListener('visibilitychange',visibility)};
+}
+return{sync,merge,mergeBoth,checkProject,api,who,watchStairs,sendLink,verifyCode,google,settings,signOut,deleteAccount,choose,line,authWhy,
   set painter(f){painter=f},get arrived(){return arrived},get pending(){return C.em||null},
   account:()=>signed()?{uid:C.ses.uid,email:C.ses.email||'',via:C.ses.via||'email'}:null,
   choice:()=>C.choose?Object.assign({},C.choose):null,

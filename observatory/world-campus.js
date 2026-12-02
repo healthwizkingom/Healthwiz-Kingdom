@@ -1,8 +1,8 @@
 // The world tiles leave KMKU clear for the same local footprints and models
 // as the campus view. Load them only when the campus enters a street-level view.
-export function worldCampus(map, ML, { mode, in3D, performanceMode, lighting }) {
+export function worldCampus(map, ML, { in3D, lighting }) {
   const source = 'world-campus', center = [100.5385,5.3505];
-  let closed = false, loading, model, look, version = 0;
+  let closed = false, loading = false, model;
   const visible = () => {
     if (map.getZoom() < 14) return false;
     const b = map.getBounds(), shift = 360*Math.round((map.getCenter().lng-center[0])/360);
@@ -35,24 +35,21 @@ export function worldCampus(map, ML, { mode, in3D, performanceMode, lighting }) 
           'fill-extrusion-color':'#ba9f8b'}},'cluster');
       sync();
     }
-    if (performanceMode || !in3D() || look === mode()) return;
-    look = mode();
-    const generation = ++version;
-    if (model && map.getLayer('models')) map.removeLayer('models');
-    model = null;
-    sync();
+    if (!in3D() || model || loading) return;
+    loading = true;
     // An offline first visit may have only the local footprints cached.
     let library;
-    try { library = await (loading ||= import('./models3d.js')); }
+    try { library = await import('./models3d.js'); }
     catch { loading = null; return; }
-    if (closed || generation !== version) return;
-    model = library.createModelLayer({ML,look:look === 'fantasy' ? 'night' : 'day',
-      url:new URL('../assets/models/campus-'+look+'.glb',import.meta.url).href,
+    if (closed) return;
+    model = library.createModelLayer({ML,look:'day',
+      url:new URL('../assets/models/campus-realistic.glb',import.meta.url).href,
+      propsUrl:new URL('../assets/models/campus-props-realistic.glb',import.meta.url).href,
       heightAt:(lng,lat) => map.queryTerrainElevation([lng,lat]) ?? map.queryTerrainElevation(center) ?? 0,
       terrainOn:() => !!map.getTerrain(),quality:() => 'low',sky:lighting,
-      onReady:() => { if (!closed && generation === version) sync(); }});
+      onReady:() => { if (!closed) sync(); }});
     map.addLayer(model,'cluster');
     sync();
   }
-  return {update,light:() => model?.light(lighting()),destroy() { closed = true; ++version; }};
+  return {update,light:() => model?.light(lighting()),destroy() { closed = true; }};
 }

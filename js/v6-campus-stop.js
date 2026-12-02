@@ -20,7 +20,7 @@ function from(id){if(world)return world.offset();const c=ctl(),st=document.getEl
   return[Math.round(m.left-r.left+q.x-r.width/2),Math.round(m.top-r.top+q.y-26-r.height/2)]}
 /** The disc's size: as big as the map stage allows below the name and above the button, at most 300 px. */
 function size(){const st=document.getElementById(world?'world-stage':'cmpstage');if(!st)return 260;const r=st.getBoundingClientRect();return Math.max(140,Math.min(300,r.height-200,r.width-80))}
-function open(id,adapter){world=adapter||null;const s=world?.stop||rec(id);if(!s)return;[dx,dy]=from(id);ds=size();cur=id;enter=true;
+function open(id,adapter){world=adapter||null;const s=world?.stop||rec(id);if(!s)return;[dx,dy]=adapter?.enterOffset||from(id);ds=size();cur=id;enter=true;
   const y=scrollY;render();scrollTo(0,y);setTimeout(()=>{enter=false},700);
   // the whole stop on screen: above the bottom navigation bar of phones, below the top
   const st=document.getElementById(world?'world-stage':'cmpstage'),nav=document.getElementById('nav');
@@ -35,7 +35,7 @@ function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){c
 function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory||s.intensity]||(world?['Unrated',4]:['–',2]);
   return '<div class="cmpstop c'+c[1]+(enter?' enter':'')+'" id="cmpstop" role="dialog" aria-modal="false" aria-labelledby="cmpstop-t" style="--dx:'+dx+'px;--dy:'+dy+'px;--ds:'+ds+'px">'
     +'<div class="cmpstopbg" aria-hidden="true"></div>'
-    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
+    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world&&!s.campus?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
     +'<div class="cmpdisc"><div class="cmpdiscr" aria-hidden="true"></div>'+(s.photo?'<div class="cmpphoto has"><img class="cmpimg" src="'+esc(s.photo)+'" alt="Photo of '+esc(s.name)+'" decoding="async"></div>':NOPHOTO)+'</div>'
     +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button></div>'
     +'<button type="button" class="cmpstopx" data-a="cmpstopx" aria-label="Close and go back to the map">×</button></div>'}

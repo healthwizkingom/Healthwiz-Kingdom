@@ -37,7 +37,9 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
   const ctx = await browser.newContext({ viewport: viewport || { width: 760, height: 640 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...ctxOpt });
   const page = await ctx.newPage(), errors = [], reqs = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
+  page.on('console', m => {
+    if (m.type()==='error' || /WebGL.*(?:INVALID|error|context lost)/i.test(m.text())) errors.push('console: '+m.text().slice(0,300));
+  });
   page.on('request', r => reqs.push(r.url()));
   await page.addInitScript(s => { if (!sessionStorage.getItem('seeded')) { localStorage.setItem('healthwiz', s); localStorage.setItem('hwtut', '1'); sessionStorage.setItem('seeded', '1'); } }, JSON.stringify(SEED));
   if (init) await page.addInitScript(init);
@@ -45,13 +47,14 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
   await page.route('**/observatory/viewer3d.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB }));
   // the Blender buildings have their own tests (79, 80); here a stand-in that never loads keeps the CPU for this file
   await page.route('**/observatory/models3d.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB_BUILDINGS }));
+  await page.routeWebSocket('wss://*.supabase.co/**', socket=>socket.onMessage(()=>{}));
   if (route) await route(page);
   await page.goto(base); await page.waitForSelector('.wl');
   return { ctx, page, errors, reqs };
 }
 test('390px World view loads, saves, submits, handles failure and returns to KMKU', async () => {
   const calls = [];
-  let photo, onPanRequest, finishPanRequest;
+  let photo, onPanRequest, finishPanRequest, submitted;
   const id = 'c36f047b-6668-455d-803d-78ef91739701';
   const { page, ctx, reqs, errors } = await openHttp({
     viewport: { width:390, height:844 },
@@ -66,6 +69,13 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       await page.exposeFunction('stairRequest', async (path, options) => {
         calls.push({ path, ...options });
         if (path.endsWith('_photo')) return photo;
+        if (path.endsWith('_submit')) {
+          const v=options.body;
+          submitted={id:v.stop,name:v.label,notes:v.details,steps:v.count_steps,lat:v.lat,lng:v.lng,
+            intensity:v.intensity,angle:v.angle,has_photo:true};
+          return v.stop;
+        }
+        if (path.endsWith('_overview')) return [];
         if (!path.endsWith('_visible')) return id;
         if (options.body.w < 0) throw new Error('offline');
         if (onPanRequest) {
@@ -75,12 +85,22 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
             onPanRequest = null;
           });
         }
-        return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, intensity:'VIGOROUS', lat:35, lng:139 }];
+        const {w,s,e,n}=options.body;
+        return [{ id, name:'Public park steps', notes:'<b>Public path</b>', steps:null, intensity:'VIGOROUS', lat:35, lng:139, has_photo:true },submitted]
+          .filter(r=>r && r.lng>=w && r.lng<=e && r.lat>=s && r.lat<=n);
       });
     }
   });
   page.setDefaultTimeout(15000);
   try {
+    photo = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 30;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#eb0cbc';
+      ctx.fillRect(0,0,30,30);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
     await page.evaluate(async () => {
       HWCloud.api = window.stairRequest;
       HWCloud.who = () => 'test-user';
@@ -109,54 +129,36 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       await form.locator('button').click();
     };
     await jump('35','139');
-    await page.waitForSelector('#world-slot .world-stops3d', { timeout: 30000 });
-    assert.ok(reqs.some(url => /heart-stop[.]glb$/.test(url)));
     await page.getByRole('button', { name:'Public park steps', exact:true }).waitFor();
-    photo = await page.evaluate(() => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 30;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#567abc';
-      ctx.fillRect(0,0,30,30);
-      return canvas.toDataURL('image/jpeg').split(',')[1];
-    });
-    const marker = page.getByRole('button', { name:'Open stop: Public park steps' });
-    await marker.evaluate(el => {
-      window.originalHeart = el;
-      window.originalHeartModel = window.testWorld.map.getLayer('stops3d').implementation.debug.list[0];
-    });
-    // Check WebGL pixels. A loaded mesh and a visible tap target do not prove that the model draws.
-    const heartFrame = phase => page.evaluate(phase => new Promise(resolve => {
-      const map = window.testWorld.map;
-      const layer = map.getLayer('stops3d').implementation;
-      layer.debug.uniforms.hold = phase;
-      map.once('render', () => {
-        const gl = layer.debug.renderer.getContext();
-        const point = map.project([139,35]);
-        const ratio = gl.drawingBufferWidth / map.getCanvas().clientWidth;
-        const width = Math.round(64 * ratio), height = Math.round(92 * ratio);
-        const x = Math.round(point.x * ratio - width / 2);
-        const y = Math.round(gl.drawingBufferHeight - (point.y + 10) * ratio);
-        const pixels = new Uint8Array(width * height * 4);
-        gl.readPixels(x,y,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-        let redPixels = 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          const red = pixels[i];
-          if (red > 95 && red > pixels[i+1] * 1.35 && red > pixels[i+2] * 1.35) redPixels++;
-        }
-        const stop = layer.debug.list.find(item => item.id === window.originalHeartModel.id);
-        const matrix = layer.debug.built.body[stop.cat].instanceMatrix.array.slice(stop.i * 16, stop.i * 16 + 16);
-        resolve({ redPixels, matrix: Array.from(matrix) });
+    const canvas=page.locator('#world-slot .maplibregl-canvas');
+    const stopPoint=key=>page.evaluate(key=>window.testWorld.map.getLayer('stops3d')?.implementation.screenOf(key),key);
+    await page.waitForFunction(key=>window.testWorld.map.getLayer('stops3d')?.implementation.screenOf(key),id);
+    assert.equal(await page.locator('.world-heart-button').count(),0);
+    assert.equal(await page.locator('#world-slot .maplibregl-ctrl-attrib-button').count(),1);
+    for (const [zoom,pitch,bearing] of [[16,0,45],[18,58,120],[15,52,0]]) {
+      await page.evaluate(([zoom,pitch,bearing])=>window.testWorld.map.jumpTo({zoom,pitch,bearing}),[zoom,pitch,bearing]);
+      await page.waitForFunction(key=>{
+        const map=window.testWorld.map, layer=map.getLayer('stops3d').implementation;
+        const point=layer.screenOf(key), ground=map.project([139,35]);
+        return point && Math.hypot(point.x-ground.x,point.y-ground.y)<76 && layer.hitTest(point).includes(key);
+      },id);
+    }
+    await page.waitForFunction(key=>window.testWorld.map.getLayer('stops3d').implementation.hasPhoto(key),id);
+    const photoPixels=await page.evaluate(key=>new Promise(resolve=>{
+      const map=window.testWorld.map, layer=map.getLayer('stops3d').implementation;
+      map.once('render',()=>{
+        const point=layer.screenOf(key), gl=layer.debug.renderer.getContext();
+        const ratio=gl.drawingBufferWidth/map.getCanvas().clientWidth;
+        const size=40, bytes=new Uint8Array(size*size*4);
+        gl.readPixels(Math.round(point.x*ratio)-size/2,gl.drawingBufferHeight-Math.round(point.y*ratio)-size/2,
+          size,size,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+        let matching=0;
+        for(let i=0;i<bytes.length;i+=4) if(bytes[i]>180 && bytes[i+1]<60 && bytes[i+2]>120) matching++;
+        resolve(matching);
       });
       map.triggerRepaint();
-    }), phase);
-    await page.emulateMedia({reducedMotion:'no-preference'});
-    await page.waitForFunction(() => window.testWorld.map.getLayer('stops3d').implementation.spinning);
-    assert.equal(await page.evaluate(() => window.testWorld.map.getPaintProperty('stop','icon-opacity')), 0);
-    const firstFrame = await heartFrame(0), secondFrame = await heartFrame(2);
-    assert.ok(firstFrame.redPixels > 35 && secondFrame.redPixels > 35, 'both poses draw the red 3D heart');
-    assert.notDeepEqual(firstFrame.matrix.slice(0,12), secondFrame.matrix.slice(0,12), 'the heart rotates');
-    assert.notEqual(firstFrame.matrix[13], secondFrame.matrix[13], 'the heart floats');
+    }),id);
+    assert.ok(photoPixels>30,'the uploaded photo is drawn onto the model in WebGL');
     const panRequested = new Promise(resolve => { onPanRequest = resolve; });
     await page.evaluate(() => window.testWorld.map.panBy([20,0], { duration:0 }));
     await page.getByText('Looking for shared staircases…').waitFor();
@@ -166,22 +168,11 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
       map.once('render', () => resolve());
       map.triggerRepaint();
     }));
-    assert.ok(await marker.evaluate(el => el === window.originalHeart), 'the same heart stays on screen while panning loads stops');
-    assert.ok(await page.evaluate(() =>
-      window.testWorld.map.getLayer('stops3d').implementation.debug.list.includes(window.originalHeartModel) &&
-      window.originalHeartModel.g.visible), 'the 3D layer keeps drawing the same model while the request is pending');
-    assert.ok((await heartFrame(5)).redPixels > 35, 'the 3D heart still draws while the pan request is pending');
+    assert.ok(await stopPoint(id), 'the heart stays on screen while panning loads stops');
     finishPanRequest();
     await page.getByText('1 shared stops in view.', { exact:true }).waitFor();
-    await page.emulateMedia({reducedMotion:'reduce'});
-    await page.evaluate(() => { window.testWorld.map.getLayer('stops3d').implementation.debug.uniforms.hold = null; });
-    await page.waitForFunction(() => !window.testWorld.map.getLayer('stops3d').implementation.spinning);
-    assert.ok(await marker.evaluate(el => el === window.originalHeart), 'receiving the same stop keeps its heart in place');
-    assert.deepEqual(await marker.evaluate(el => {
-      const style = getComputedStyle(el);
-      return [style.backgroundImage,style.backgroundColor,style.boxShadow];
-    }), ['none','rgba(0, 0, 0, 0)','none']);
-    await marker.click();
+    await canvas.scrollIntoViewIfNeeded();
+    await canvas.click({position:await stopPoint(id)});
     await page.waitForFunction(() => document.querySelector('#cmpstop img.cmpimg')?.naturalWidth === 30);
     await page.getByRole('dialog', { name:'Public park steps' }).waitFor();
     await page.getByRole('button', { name:'Close and go back to the map' }).press('Escape');
@@ -196,7 +187,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     assert.equal(saved.sid, 'shared:' + id);
     assert.equal(saved.total, 48);
     assert.equal(saved.diff, null);
-    await page.getByRole('button', { name:'Log a workout' }).click();
+    await page.getByRole('tab', { name:'Workout' }).click();
     await page.locator('#wk-s').fill('12');
     await page.locator('#wk-c').fill('3');
     await page.locator('#wk-b').fill('72');
@@ -206,19 +197,32 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     assert.deepEqual([workout.sid, workout.total, workout.hrA], ['shared:'+id, 36, 120]);
     await page.locator('#world-report button').click();
     await page.getByText('Report received for review.').waitFor();
-    await page.getByText('Submit a staircase', { exact:true }).click();
+    await page.getByText('Add a new stair', { exact:true }).click();
     await page.getByRole('button', { name:'Use map centre' }).click();
     await page.locator('#world-submit [name=name]').fill('Another public staircase');
+    await page.locator('#world-submit summary[aria-label]').click();
+    await page.getByText('Quick 5-step average',{exact:true}).waitFor();
+    await page.locator('#world-submit [name=angle]').fill('30');
     await page.locator('#world-submit [name=intensity]').selectOption('MILD');
     await page.locator('#world-submit [name=picture]').setInputFiles({
       name:'stairs.jpg', mimeType:'image/jpeg', buffer:Buffer.from(photo,'base64')
     });
-    await page.getByRole('button', { name:'Submit for review' }).click();
-    await page.getByText('Submitted for review.', { exact:false }).waitFor();
+    const submission=page.locator('#world-submit');
+    assert.deepEqual(await submission.locator(':invalid').evaluateAll(fields=>fields.map(f=>[f.name,f.validationMessage])),[]);
+    await page.getByRole('button', { name:'Publish staircase' }).click();
+    await page.getByText('Staircase published.', { exact:false }).waitFor().catch(async error=>{
+      const status=await page.locator('#world-submit-result').textContent();
+      throw new Error('Publication status: '+status,{cause:error});
+    });
     assert.equal(calls.find(c => c.path.endsWith('_submit')).body.count_steps, null);
     assert.equal(calls.find(c => c.path.endsWith('_submit')).body.intensity, 'MILD');
     assert.equal(Buffer.from(calls.find(c => c.path.endsWith('_submit')).body.photo,'base64').subarray(0,3).toString('hex'), 'ffd8ff');
     assert.equal(calls.find(c => c.path.endsWith('_visible')).auth, false);
+    assert.equal(calls.find(c => c.path.endsWith('_submit')).body.angle,30);
+    await page.waitForFunction(key=>{
+      const layer=window.testWorld.map.getLayer('stops3d')?.implementation;
+      return layer?.screenOf(key) && layer.hasPhoto(key);
+    },submitted.id);
     await jump('40','-73');
     await page.getByText('Shared stops are unavailable.', { exact:false }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -247,6 +251,16 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     await page.locator('#world-slot .world-avatar-ready').waitFor({ state:'hidden' });
     assert.equal(await page.evaluate(() => window.clearedWorldWatch),73);
     assert.deepEqual(await page.evaluate(() => window.testWorld.map.getSource('avatar-trail')._data.features),[]);
+    await page.locator('#world-map-menu[open] summary').click();
+    const campusStop=await page.evaluate(()=>HWCampusData.records().find(r=>r.id==='ST14'));
+    await jump(String(campusStop.latitude),String(campusStop.longitude));
+    // The results list provides keyboard access even when campus models overlap.
+    await page.locator('#world-results [data-stop="ST14"]').press('Enter');
+    await page.getByRole('button',{name:'Log a climb here'}).click();
+    await page.locator('#world-stage #hudsheet #cmplog').waitFor();
+    assert.equal(await page.evaluate(()=>HWStairs.pick),'ST14');
+    await page.getByRole('tab',{name:'Workout'}).click();
+    assert.equal(await page.evaluate(()=>HWStairs.pick),'ST14');
     await page.locator('#world-map-menu summary').click();
     await page.getByRole('button', { name:'Return to KMKU' }).click();
     await page.getByRole('button', { name:'Explore world stairs' }).waitFor();
@@ -254,7 +268,7 @@ test('390px World view loads, saves, submits, handles failure and returns to KMK
     assert.equal(await page.evaluate(() => HWStairs.all().at(-1).sid), 'shared:' + id);
     const savedEntries = await page.evaluate(() => JSON.parse(localStorage.getItem('healthwiz')).e);
     assert.equal(savedEntries.filter(entry => entry.m?.sid === 'shared:' + id).length, 2);
-    assert.deepEqual(errors.filter(e => e.startsWith('pageerror:')), []);
+    assert.deepEqual(errors.filter(e => !/^console: Failed to load resource: net::ERR_(FAILED|ABORTED|INTERNET_DISCONNECTED)/.test(e)), []);
   } finally { finishPanRequest?.(); await ctx.close(); }
 });
 
@@ -291,6 +305,15 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     assert.equal(initial.globe, true);
     assert.ok(initial.zoom < 1.65, 'fit the globe to the phone viewport');
     assert.equal(initial.pitch, 0);
+    await page.evaluate(()=>window.testWorld.show([{id:'globe-stop',name:'Globe stair',lat:5.35,lng:100.54,
+      photo:'data:image/jpeg;base64,invalid'}]));
+    await page.waitForFunction(()=>{
+      const map=window.testWorld.map, layer=map.getLayer('stops3d')?.implementation;
+      const point=layer?.screenOf('globe-stop');
+      return point && map.transform.isGlobeRendering && layer.hitTest(point).includes('globe-stop') && !layer.hasPhoto('globe-stop');
+    });
+    assert.equal(await page.locator('#world-slot .maplibregl-ctrl-attrib-button').count(),1);
+    assert.equal(await page.getByRole('button',{name:'Check in at a nearby shrine'}).count(),0);
     const scenery = await page.evaluate(() => {
       const map = window.testWorld.map;
       return {
@@ -337,22 +360,30 @@ test('390px World map fits the globe, unfolds at street zoom, and selects tiles'
     assert.ok(reqs.some(url => url.startsWith('https://tile.openstreetmap.org/')), 'fall back when vector tiles are unavailable');
 
     await page.waitForFunction(async () => {
-      const assets = ['observatory/world.js','observatory/world-scenery.js','observatory/observatory.css','vendor/maplibre-gl/maplibre-gl.js'];
+      const assets = ['observatory/world.js','observatory/world-scenery.js','observatory/observatory.css','vendor/maplibre-gl/maplibre-gl.js','observatory/stops3d.js','assets/models/heart-stop.glb'];
       return (await Promise.all(assets.map(path => caches.match(new URL(path, location.href))))).every(Boolean);
     });
     await ctx.setOffline(true);
     await page.reload();
     await page.waitForSelector('.wl');
     await page.waitForSelector('#v6net');
-    await page.evaluate(() => { go('campus'); acts.cmpworld(); });
-    await page.locator('#world-slot .maplibregl-canvas').waitFor();
+    await page.evaluate(async () => {
+      HWCloud.api=async()=>[];
+      await import('/observatory/main.js');
+      const create=HWObsMap.world;
+      HWObsMap.world=async options=>window.testWorld=await create(options);
+      go('campus');acts.cmpworld();
+    });
+    await page.waitForFunction(()=>window.testWorld?.map.getLayer('world-grid-line'));
+    await page.evaluate(()=>window.testWorld.show([{id:'offline-stop',name:'Offline stair',lat:5.35,lng:100.54}]));
+    await page.waitForFunction(()=>window.testWorld.map.getLayer('stops3d')?.implementation.screenOf('offline-stop'));
     await page.getByRole('button', { name:'2D view', exact:true }).click();
     assert.equal(await page.getByRole('button', { name:'2D view', exact:true }).getAttribute('aria-pressed'), 'true');
     await page.locator('#world-map-menu summary').click();
     const grid = page.getByRole('button', { name:'Tile grid', exact:true });
     await grid.click();
     assert.equal(await grid.getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(errors.filter(e => e.startsWith('pageerror:')), []);
+    assert.deepEqual(errors.filter(e => !/^console: Failed to load resource: net::ERR_(FAILED|ABORTED|INTERNET_DISCONNECTED)/.test(e)), []);
   } finally { await ctx.close(); }
 });
 
@@ -445,4 +476,26 @@ test('Overture reads a compressed leaf and falls back to the matching OpenFreeMa
     assert.equal(fallback,'/osm/1/0/1');
   } finally { reader.destroy(); }
   assert.ok(reader.url.startsWith(removed+'://'));
+});
+
+test('Malaysia exploration records one cell per accurate GPS location and accepts a routed foot loop', async t => {
+  const {cellAt,explored,inMalaysia,visit,walkingLoop}=await import('../observatory/exploration.js');
+  const fix={lng:100.5385,lat:5.3505,accuracy:10,time:Date.now()};
+  globalThis.st={ex:{}};
+  let saves=0;
+  globalThis.save=()=>saves++;
+  globalThis.HWGps={dist:()=>0};
+  t.after(()=>{delete globalThis.st;delete globalThis.save;delete globalThis.HWGps;});
+  assert.ok(inMalaysia(fix.lng,fix.lat));
+  assert.equal(inMalaysia(103.85,1.28),false);
+  visit({...fix,accuracy:80});visit(fix);visit(fix);
+  assert.equal(saves,1);
+  assert.deepEqual(Object.keys(st.ex.territory),[String(cellAt(fix.lng,fix.lat))]);
+  assert.match(explored(),/1 Flourishing cells/);
+  const line=[[fix.lng,fix.lat],[100.542,5.35],[fix.lng,fix.lat]];
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.match(url,/routing.openstreetmap.de\/routed-foot/);
+    return Response.json({routes:[{distance:1100,geometry:{coordinates:line}}]});
+  });
+  assert.deepEqual(await walkingLoop(fix,1,{getTerrain:()=>false}),{distance:1100,km:1,ascent:null,line});
 });

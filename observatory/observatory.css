@@ -175,13 +175,6 @@ html .cmpcard .stm,
 html .cmpcard .stm:is(:hover,:active,:focus-visible) { background:none; box-shadow:none; filter:none; backdrop-filter:none; }
 /* The renderer positions the button itself. Only its opacity may transition. */
 .cmpcard :is(.stm,.clu).maplibregl-marker { transition-property:opacity !important; }
-html .world-stairs .world-heart-button,
-html .world-stairs .world-heart-button:is(:hover,:active,:focus-visible) {
-  width:54px; height:66px; padding:0; margin:0; border:0; background:none;
-  box-shadow:none; filter:none; backdrop-filter:none; cursor:pointer; transition:none;
-}
-.world-stairs .world-heart-button:focus-visible { outline:2px solid #f6c94f; }
-
 .world-map-menu summary { list-style:none; cursor:pointer; }
 .world-map-menu summary::-webkit-details-marker { display:none; }
 .world-menu-panel { position:absolute; z-index:8; inset:auto 12px 88px; margin:auto; max-width:430px;
@@ -216,3 +209,15 @@ html .world-stairs .world-heart-button:is(:hover,:active,:focus-visible) {
 @keyframes world-rain { to { transform:translate(-15px,47px); } }
 @media (prefers-reduced-motion:reduce) { .world-weather::before { animation:none!important; } }
 .world-stairs .cmpfull .maplibregl-ctrl-bottom-right { bottom:max(76px,env(safe-area-inset-bottom)); }
+
+.world-stairs .world-preview {max-width:100%;max-height:200px;object-fit:contain;}
+.world-stairs .maplibregl-ctrl-bottom-right {bottom:64px;}
+.world-stairs .maplibregl-ctrl-bottom-left {bottom:28px;}
+#world-stage:has(.hudsheet[data-size="half"]) .world-map-menu > summary {bottom:calc(max(260px,50%) + 8px);z-index:9;}
+#world-stage:has(.hudsheet[data-size="full"]) .world-map-menu {visibility:hidden;}
+#world-stage .world-map-menu[open] .world-menu-panel {z-index:10;}
+#world-submit details {position:relative;}
+#world-submit details > summary {display:grid;place-items:center;width:32px;min-height:32px;border:1px solid currentColor;border-radius:50%;cursor:pointer;font-weight:700;}
+
+.world-stop-choices {display:grid;gap:4px;max-height:190px;overflow:auto;padding:6px;}
+.world-stop-choices button {width:100%;white-space:normal;text-align:left;}
