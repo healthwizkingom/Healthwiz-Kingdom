@@ -44,7 +44,7 @@ const HWMalaysiaData = (() => {
       return data.features.filter(f => f.properties.countrycode === 'MY' && f.properties.name &&
         f.geometry.type === 'Point' && f.geometry.coordinates.every(Number.isFinite))
         .slice(0, 6).map(({ properties: p, geometry: g }) => ({
-          label: [...new Set([p.name, p.city, p.state].filter(Boolean))].join(', '),
+          label: [...new Set([p.type==='county' && !/district/i.test(p.name) ? p.name+' District' : p.name, p.city, p.state].filter(Boolean))].join(', '),
           lng:g.coordinates[0], lat:g.coordinates[1], district:p.county || p.city || ''
         }));
     });
@@ -88,16 +88,22 @@ const HWMalaysiaData = (() => {
     });
   }
 
-  function scouts(lat, lng) {
+  function scouts(lat, lng, malaysia) {
     const area = point(lat, lng, 4), key = 'scout:' + area.latitude + ',' + area.longitude;
     return cached(key, 30 * minute, async () => {
       if (Date.now() - lastScout < 30e3) throw Error('Wait 30 seconds before scanning a new area.');
       lastScout = Date.now();
       const query = '[out:json][timeout:8];way["highway"="steps"]' +
         '["access"!="private"]["access"!="no"](around:500,' + area.latitude + ',' + area.longitude + ');out geom 80;';
-      const suffix = '/api/interpreter?' + params({data:query});
-      const data = await json('https://overpass-api.de'+suffix,9500).catch(() =>
-        json('https://overpass.private.coffee'+suffix,9500));
+      const search = '?' + params({data:query}), global = 'https://overpass-api.de/api/interpreter';
+      const endpoints = malaysia ? ['https://ovp.dresel.systems/api-as/interpreter',global] :
+        [global,'https://overpass.private.coffee/api/interpreter'];
+      const load = async endpoint => {
+        const data = await json(endpoint+search,9500);
+        if (!Array.isArray(data.elements) || data.remark) throw Error('Incomplete Overpass result');
+        return data;
+      };
+      const data = await load(endpoints[0]).catch(() => load(endpoints[1]));
       return data.elements.flatMap(way => {
         const tags = way.tags || {}, geometry = way.geometry;
         const incline = String(tags.incline || '');
