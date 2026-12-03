@@ -89,7 +89,19 @@ function trim(){let n=DB.runs.length-KEEP;for(let i=0;i<DB.runs.length&&n>0;)if(
 
 /* ---------- the run being recorded ---------- */
 // R = {id, start (ms), segs: [[[lat,lng,t]…]…], dist (m), moving (ms), since (ms while running, null when paused), paused (ms), last: counted fix | null, rec: 1 after a reload}
-let quest=null,visitCell=null;
+let quest=null,visitCell=null, nextTurn=0, milestone=0;
+function coachQuest(f) {
+  if (!quest || !HWVoiceCoach.enabled()) return;
+  const km=Math.floor(R.dist/500);
+  const turns=quest.turns || [];
+  while (turns[nextTurn] && R.dist>turns[nextTurn].at+90) nextTurn++;
+  const turn=turns[nextTurn];
+  if (turn && Math.abs(turn.at-R.dist)<=90 && f.acc<=35 && HWGps.dist(f.lat,f.lng,turn.lat,turn.lng)<=35) {
+    HWVoiceCoach.say(turn.kind); nextTurn++;
+  } else if (km>milestone) {
+    HWVoiceCoach.say('distance',km/2); milestone=km;
+  }
+}
 let R=null,U={k:'idle'},W=null,sig=null,arm='',lastLive=0,ch=''; // ch: the GPS chip as last drawn
 function live(){try{if(R)localStorage.setItem(KL,JSON.stringify(Object.assign({},R,{at:Date.now()})));else localStorage.removeItem(KL)}catch(e){}lastLive=Date.now()}
 {const o=rd(KL);if(isO(o)&&typeof o.id==='string'&&Array.isArray(o.segs)&&+o.start>0){
@@ -104,7 +116,7 @@ function onFix(p){if(!R)return;const c=(p&&p.coords)||{},f={lat:+c.latitude,lng:
   if(!(f.acc>=0))f.acc=MAXACC+1;
   sig={acc:f.acc,lost:0};
   if(R.since!=null){const j=judge(R.last,f);
-    if(j.k==='ok'||j.k==='first'){R.segs[R.segs.length-1].push([r6(f.lat),r6(f.lng),Math.round((f.t-R.start)/1000)]);R.dist+=j.d;R.last=f;if(visitCell)visitCell({...f,accuracy:f.acc});redraw();if(Date.now()-lastLive>5000)live()}}
+    if(j.k==='ok'||j.k==='first'){R.segs[R.segs.length-1].push([r6(f.lat),r6(f.lng),Math.round((f.t-R.start)/1000)]);R.dist+=j.d;R.last=f;if(visitCell)visitCell({...f,accuracy:f.acc});coachQuest(f);redraw();if(Date.now()-lastLive>5000)live()}}
   show()}
 const ERR={1:['Location permission is off','Your browser is not sharing your location with HealthWiz, so a run cannot be measured. You can allow it in the browser\'s site settings.'],
   2:['Position unavailable','Your device could not work out where you are (no GPS fix). Try again outdoors, with a clear view of the sky.'],
@@ -124,8 +136,8 @@ function wake(on){const w=N.wakeLock;if(on){if(WL||!w||D.visibilityState==='hidd
   else if(WL){const l=WL;WL=null;l.release().catch(()=>{})}}
 
 function start(){if(R)return;U={k:'idle'};R={id:uuid(),start:Date.now(),segs:[[]],dist:0,moving:0,since:Date.now(),paused:0,last:null};sig=null;
-  if(!watch()){R=null;paint();return}wake(1);live();paint();want=1;lazy();redraw()}
-function pauseRun(){if(!R||R.since==null)return;const t=Date.now();R.moving+=t-R.since;R.since=null;R.paused=t;wake(0);live()}
+  if(!watch()){R=null;paint();return}if(quest){nextTurn=milestone=0;HWVoiceCoach.say('questStart')}wake(1);live();paint();want=1;lazy();redraw()}
+function pauseRun(){if(!R||R.since==null)return;const t=Date.now();R.moving+=t-R.since;R.since=null;R.paused=t;if(quest)HWVoiceCoach.stop();wake(0);live()}
 function resume(){if(!R||R.since!=null)return;U={k:'idle'};if(!watch()){paint();return}
   if(R.segs[R.segs.length-1].length)R.segs.push([]);R.last=null;R.since=Date.now();delete R.rec;wake(1);live()}
 function drop(){R=null;unwatch();wake(0);sig=null;live()}
@@ -133,7 +145,7 @@ function finish(){if(!R)return;pauseRun();const r=R;drop();arm='';const m=Math.r
   if(m<MINRUN){quest=null;visitCell=null;U={k:'idle',err:['Nothing to save','Less than '+MINRUN+' m was recorded, so this run was not saved. Wait for a good GPS signal (outdoors, away from tall buildings) before you start.']};paint();redraw();return}
   const run={id:r.id,start:new Date(r.start).toISOString(),end:new Date(r.paused||Date.now()).toISOString(),dist:m,dur,pace:pace(m,dur),route:r.segs.filter(s=>s.length),up:0},w=weight(),k=kcalOf(m,dur,w);
   if(k!=null)run.kcal={v:k,met:met(m/1000/(dur/3600)),w};
-  if(quest){run.questKm=quest.km;quest=null;visitCell=null;}
+  if(quest){run.questKm=quest.km;HWVoiceCoach.say('questEnd');quest=null;visitCell=null;}
   DB.runs.push(run);trim();const ok=keep();
   U={k:'done',run:Object.assign({},run)}; // the summary keeps its route in memory, even after the upload drops it here
   paint();paintRuns();redraw();
@@ -298,7 +310,7 @@ function weather(){if(R||typeof HWLive==='undefined')return '';const t=HWLive.he
   const h=HWLive.hazeBanner()+(t?'<p class="v6heat">'+HWPixel.icon('warning',{label:'Heat'})+'<span>'+esc(t)+'</span></p>':'');return h?'<div class="v6rwx" id="v6rwx">'+h+'</div>':''}
 function paintWx(){const el=D.getElementById('v6rwx'),h=weather();if(el){if(h)el.outerHTML=h;else el.remove()}else if(h){const c=D.getElementById('v6run');if(c)c.insertAdjacentHTML('beforebegin',h)}}
 function section(){Promise.resolve().then(lazy);
-  return (quest?'<p>Walking loop · '+km(quest.distance)+' km planned</p>':'')+weather()+'<div class="card" id="v6run">'+card()+'</div>'
+  return (quest?'<p>Walking loop · '+km(quest.distance)+' km planned</p>'+HWVoiceCoach.control():'')+weather()+'<div class="card" id="v6run">'+card()+'</div>'
     +'<div class="card v6rmc"><div class="row v6rmh"><h3>🗺️ ROUTE</h3>'+btn('runcentre','⌖ CENTRE','sm g',' aria-label="Centre the map on the route"')+'</div><div id="map" role="region" aria-label="Route map"></div></div>'
     +'<div class="card" id="v6runs">'+runs()+'</div>'}
 pages.run=()=>pages.exercise(); // the old 'run' route: js/v6-exercise.js opens the Training Hall at the Running Road

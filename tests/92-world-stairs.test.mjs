@@ -32,7 +32,7 @@ const SEED = { ...RETURNING, s: { ...RETURNING.s, live: 0 } };
 const STUB_BUILDINGS = 'export function createModelLayer() { return { id: "models", type: "custom", renderingMode: "3d", onAdd() {}, render() {}, onRemove() {}, replace() {}, get ready() { return false; } }; }';
 const STUB = 'export function createViewer() { return { show() { return Promise.resolve(); }, hide() {}, destroy() {}, setMode() {}, setShape() {}, spin() {}, rotateBy() {}, zoomBy() {}, reset() {}, '
   + 'get shape() { return "straight-landing"; }, get spinning() { return false; }, get isOpen() { return true; }, get debug() { return { source: "stub" }; } }; }';
-async function openHttp({ viewport, init, route, ctxOpt } = {}) {
+async function openHttp({ viewport, init, route, ctxOpt, query='' } = {}) {
   // software WebGL: a small map keeps each frame quick
   const ctx = await browser.newContext({ viewport: viewport || { width: 760, height: 640 }, reducedMotion: 'reduce', serviceWorkers: 'block', ...ctxOpt });
   const page = await ctx.newPage(), errors = [], reqs = [];
@@ -49,7 +49,8 @@ async function openHttp({ viewport, init, route, ctxOpt } = {}) {
   await page.route('**/observatory/models3d.js', r => r.fulfill({ contentType: 'text/javascript', body: STUB_BUILDINGS }));
   await page.routeWebSocket('wss://*.supabase.co/**', socket=>socket.onMessage(()=>{}));
   if (route) await route(page);
-  await page.goto(base); await page.waitForSelector('.wl');
+  await page.goto(base+query);
+  if (!query) await page.waitForSelector('.wl');
   return { ctx, page, errors, reqs };
 }
 test('390px World view loads, saves, submits, handles failure and returns to KMKU', {timeout:150000}, async () => {
@@ -544,4 +545,182 @@ test('Malaysia exploration records one cell per accurate GPS location and accept
     return Response.json({routes:[{distance:1100,geometry:{coordinates:line}}]});
   });
   assert.deepEqual(await walkingLoop(fix,1,{getTerrain:()=>false}),{distance:1100,km:1,ascent:null,line});
+});
+
+test('Malaysia map search, weather, satellite pinning, scouting, status and sharing on a phone', {timeout:150000}, async () => {
+  const id='d945ad90-803d-4785-a067-32f5be21e89a';
+  const stop={id,name:'Test park entrance',lat:5.367,lng:100.554,steps:20,has_photo:false};
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=','base64');
+  let scans=0, geocodes=0, weather=0, tag=null, pointLookups=0;
+  const {page,ctx,errors}=await openHttp({
+    viewport:{width:390,height:844},query:'?stair='+id,
+    init:()=>{
+      addEventListener('DOMContentLoaded',()=>{
+        HWCloud.api=window.malaysiaStairRequest;
+        HWCloud.who=()=> 'test-user';
+      });
+      addEventListener('hwobs:ready',()=>{
+        const create=HWObsMap.world;
+        HWObsMap.world=async options=>window.testWorld=await create(options);
+      },{once:true});
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async url=>{window.copiedStair=url}}});
+    },
+    route:async page=>{
+      await page.route('https://tiles.openfreemap.org/**',r=>r.fulfill({body:'',contentType:'application/x-protobuf'}));
+      await page.route('https://tile.openstreetmap.org/**',r=>r.fulfill({body:png,contentType:'image/png'}));
+      await page.route('https://tiles.mapterhorn.com/**',r=>r.fulfill({body:png,contentType:'image/png'}));
+      await page.route('https://stac.overturemaps.org/**',r=>r.fulfill({json:{}}));
+      await page.route('https://server.arcgisonline.com/**',r=>r.fulfill({body:png,contentType:'image/png'}));
+      await page.route('https://photon.komoot.io/**',r=>{
+        geocodes++;
+        const query=new URL(r.request().url()).searchParams;
+        assert.equal(query.get('lat'),'5.35');
+        return r.fulfill({json:{features:[
+          {properties:{name:'Kulim',countrycode:'MY',state:'Kedah',county:'Kulim'},geometry:{type:'Point',coordinates:[100.554,5.367]}},
+          {properties:{name:'Outside Malaysia',countrycode:'SG'},geometry:{type:'Point',coordinates:[103.8,1.35]}}
+        ]}});
+      });
+      await page.route('https://api.open-meteo.com/v1/forecast?**',r=>{
+        weather++;
+        return r.fulfill({json:{current:{time:'2026-12-03T10:15',temperature_2m:28,precipitation:.5,weather_code:61},
+          hourly:{time:['2026-12-03T10:00'],uv_index:[7]}}});
+      });
+      await page.route('https://air-quality-api.open-meteo.com/**',r=>r.fulfill({json:{current:{us_aqi:85,pm2_5:26}}}));
+      await page.route('https://api.data.gov.my/**',r=>r.fulfill({json:[]}));
+      await page.route('https://api.open-meteo.com/v1/elevation?**',r=>r.fulfill({json:{elevation:[30,20,40,30,30]}}));
+      await page.route('https://overpass-api.de/**',r=>{
+        scans++;
+        const query=new URL(r.request().url()).searchParams.get('data');
+        assert.match(query,/around:500/);
+        return r.fulfill({json:{elements:[
+          {id:1,tags:{name:'New park steps',step_count:'30',incline:'50%'},geometry:[{lat:5.368,lon:100.555},{lat:5.3681,lon:100.555}]},
+          {id:2,tags:{name:'Duplicate'},geometry:[{lat:stop.lat,lon:stop.lng},{lat:5.3671,lon:100.554}]}
+        ]}});
+      });
+      await page.exposeFunction('malaysiaStairRequest',async (path,options)=>{
+        if (path.endsWith('_point')) {pointLookups++;return options.body.stop===id?[stop]:[];}
+        if (path.endsWith('_overview')) return [];
+        if (path.endsWith('_visible')) return [stop];
+        if (path.endsWith('_tag')) {tag=options.body.tag;return null;}
+        if (path.endsWith('_tags')) return tag?[tag]:[];
+        return null;
+      });
+    }
+  });
+  page.setDefaultTimeout(20000);
+  try {
+    await page.locator('#cmpstop-t').waitFor();
+    assert.equal(await page.locator('#cmpstop-t').textContent(),stop.name);
+    assert.equal(pointLookups,1);
+    await page.getByRole('button',{name:'Close and go back to the map'}).click();
+    await page.waitForFunction(()=>document.getElementById('world-weather-pill').textContent.includes('28°C · UV 7 · US AQI 85'));
+    assert.match(await page.locator('#world-weather-pill').textContent(),/slippery steps/);
+    assert.ok(weather>=1);
+
+    await page.getByRole('searchbox',{name:'Find a Malaysian place'}).fill('Kulim');
+    await page.locator('#world-place button').click();
+    await page.getByRole('button',{name:'Kulim, Kedah'}).click();
+    await page.waitForFunction(()=>Math.abs(testWorld.map.getCenter().lng-100.554)<.001);
+    assert.equal(geocodes,1);
+
+    await page.locator('#world-nearby summary').click();
+    await page.locator('#world-scout-button').click();
+    await page.getByRole('button',{name:'Unclaimed Stair · New park steps'}).waitFor();
+    assert.equal(await page.getByText('Unclaimed Stair · Duplicate').count(),0);
+    await page.locator('#world-scout-button').click();
+    await page.waitForFunction(()=>!document.getElementById('world-scout-button').disabled);
+    assert.equal(scans,1);
+    assert.equal(await page.evaluate(()=>!!testWorld.map.getLayer('world-scout-pins')),true);
+    await page.getByRole('button',{name:'Unclaimed Stair · New park steps'}).click();
+    const form=page.locator('#world-submit');
+    assert.equal(await form.locator('[name=lat]').inputValue(),'5.368000');
+    assert.equal(await form.locator('[name=steps]').inputValue(),'30');
+    assert.equal(await form.locator('[name=angle]').inputValue(),'26.57');
+
+    await form.getByRole('button',{name:'Check terrain elevation'}).click();
+    await page.getByText(/30 m above sea level · nearby terrain slope about 18°/).waitFor();
+    await form.getByRole('button',{name:'Pick entrance on map'}).click();
+    await page.getByRole('button',{name:'Satellite view'}).click();
+    await page.waitForFunction(()=>!!testWorld.map.getSource('stair-satellite'));
+    await page.getByRole('button',{name:'Use crosshair'}).click();
+    assert.equal(await page.evaluate(()=>!!testWorld.map.getSource('stair-satellite')),false);
+
+    await page.locator('#world-results').getByRole('button',{name:stop.name}).click();
+    await page.getByRole('button',{name:'Share Stair'}).click();
+    const share=await page.evaluate(()=>window.copiedStair);
+    assert.equal(new URL(share).searchParams.get('stair'),id);
+    await page.getByRole('button',{name:'LOG A CLIMB HERE'}).click();
+    await page.locator('#world-condition-form select').selectOption('wet');
+    await page.getByRole('button',{name:'Save status'}).click();
+    await page.getByText('Wet / Slippery (community)',{exact:true}).waitFor();
+    assert.equal(tag,'wet');
+    assert.deepEqual(errors,[]);
+  } finally { await ctx.close(); }
+});
+
+test('Valhalla pedestrian shapes and maneuvers decode in route order', async t=>{
+  const { walkingLoop }=await import('../observatory/exploration.js');
+  const fix={lng:101.684,lat:3.145,accuracy:10,time:Date.now()};
+  const line=[[101.684,3.145],[101.685,3.146],[101.686,3.145],[101.684,3.145]];
+  const encode=number=>{
+    let n=number<0?~(number<<1):number<<1, out='';
+    for (;n>=32;n>>=5) out+=String.fromCharCode((32 | n&31)+63);
+    return out+String.fromCharCode(n+63);
+  };
+  let previous=[0,0];
+  const shape=line.map(p=>{
+    const next=p.map(n=>Math.round(n*1e6));
+    const encoded=encode(next[1]-previous[1])+encode(next[0]-previous[0]);
+    previous=next;
+    return encoded;
+  }).join('');
+  globalThis.HWGps={dist:()=>16};
+  t.after(()=>delete globalThis.HWGps);
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(new URL(url).hostname,'valhalla1.openstreetmap.de');
+    const query=JSON.parse(new URL(url).searchParams.get('json'));
+    assert.equal(query.costing,'pedestrian');
+    assert.deepEqual(query.locations[0],query.locations.at(-1));
+    return Response.json({trip:{summary:{length:1.05},legs:[
+      {shape,maneuvers:[{type:15,begin_shape_index:1},{type:10,begin_shape_index:2}]}
+    ]}});
+  });
+  const plan=await walkingLoop(fix,1,{getTerrain:()=>false});
+  assert.deepEqual(plan.line,line);
+  assert.deepEqual(plan.turns.map(t=>[t.kind,t.at]),[['left',16],['right',32]]);
+});
+
+test('voice coaching is opt-in, uses a Malaysian voice, and respects game mute', async()=>{
+  const {page,ctx,errors}=await openHttp({init:()=>{
+    window.spokenCues=[];
+    window.SpeechSynthesisUtterance=class {constructor(text){this.text=text;}};
+    Object.defineProperty(window,'speechSynthesis',{value:{
+      getVoices:()=>[
+        {name:'US',lang:'en-US',localService:true},
+        {name:'Malaysian English',lang:'en-MY',localService:true},
+        {name:'Bahasa Melayu',lang:'ms-MY',localService:true}
+      ],
+      speak:u=>{spokenCues.push([u.text,u.voice?.name]);setTimeout(()=>u.onend(),0);},
+      cancel(){}
+    }});
+  }});
+  try {
+    const cues=await page.evaluate(()=>{
+      st.s.sound=1;
+      HWVoiceCoach.say('climbStart');
+      INP.voicecoach({value:'ms-MY'});
+      HWVoiceCoach.say('halfway');
+      HWVoiceCoach.say('recovery');
+      INP.voicecoach({value:'en-MY'});
+      HWVoiceCoach.say('left');
+      st.s.sound=0;
+      HWVoiceCoach.say('questEnd');
+      return spokenCues;
+    });
+    assert.deepEqual(cues.map(c=>c[1]),['Bahasa Melayu','Bahasa Melayu','Malaysian English']);
+    assert.match(cues[0][0],/separuh jalan/);
+    assert.match(cues[1][0],/Periksa nadi/);
+    assert.match(cues[2][0],/Turn left/);
+    assert.deepEqual(errors,[]);
+  } finally {await ctx.close();}
 });

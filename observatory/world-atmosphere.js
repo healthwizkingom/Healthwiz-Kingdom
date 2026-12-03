@@ -29,7 +29,7 @@ function nightTile(now) {
   return canvas.toDataURL();
 }
 
-export function worldAtmosphere(map,{mode,performanceMode,active,position,illuminate}) {
+export function worldAtmosphere(map,{mode,performanceMode,active,position,conditions,illuminate}) {
   let signature, minute = -1;
   function update() {
     if (!active() || document.hidden || !map.getLayer('world-road-glow')) return;
@@ -45,10 +45,12 @@ export function worldAtmosphere(map,{mode,performanceMode,active,position,illumi
       }
     }
     const {lng,lat} = position() || map.getCenter(), look = mode();
-    const key = [clock,lng.toFixed(1),lat.toFixed(1),look].join('/');
+    const local=conditions();
+    const { wx, hazeLevel = 0 } = local && Math.abs(lng-local.lng)<.04 && Math.abs(lat-local.lat)<.04 ? local : {};
+    const key = [clock,lng.toFixed(1),lat.toFixed(1),look,wx?.weather_code,wx?.precipitation,hazeLevel].join('/');
     if (key === signature) return;
     signature = key;
-    const state = skyState({now,lng,lat}), palette = skyLook(state,look);
+    const state = skyState({now,lng,lat,wx,hazeLevel}), palette = skyLook(state,look);
     const night = clamp((5-state.alt)/13);
     const [,az,polar] = palette.light.position;
     map.setSky({...palette.sky,'atmosphere-blend':performanceMode ? 0 : palette.sky['atmosphere-blend']});

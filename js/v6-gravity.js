@@ -89,7 +89,7 @@ const checkin=()=>{const e=LC('stair').filter(x=>x.d===today()&&x.m&&(x.m.src===
 const TG={c:'LOG A CLIMB BY HAND',w:'SEAL THE WORKOUT',g:'GPS CHECK-IN'};   // where a STAIR SENSE button was pressed
 const fresh=()=>({target:'',ph:'idle',busy:0,gid:'',sid:'',sensor:'off',est:0,got:0,acc:0,since:0,ctr:null,cadence:null,ack:0,cancel:0,dup:0,
   inp:{steps:'',rise:'',mass:'',min:'',climbs:'1'},ed:{rise:0,mass:0},saved:null});
-let G=fresh(),tick=0,listening=false,chk=0;
+let G=fresh(),tick=0,listening=false,chk=0,coachTarget=0,coachHalf=false;
 const activeMs=()=>G.acc+(G.ph==='running'?Date.now()-G.since:0);
 const gated=()=>typeof HWCond!=='undefined'&&HWCond.stairsHidden()&&!(st.qa&&st.qa.show),locked=()=>gated()&&!G.ack;
 
@@ -129,6 +129,9 @@ function sensTxt(){
   return 'Timer only. Count your steps and type them in at the end.'}
 function live(){
   if(G.ph!=='running'){ticker(0);return}
+  if (!coachHalf && coachTarget>0 && G.sensor==='on' && G.est>=coachTarget/2) {
+    coachHalf=true; HWVoiceCoach.say('halfway');
+  }
   const t=$i('gv-time'),s=$i('gv-steps'),c=$i('gv-cad'),m=$i('gv-meter'),n=$i('gv-sens');
   if(t)t.textContent=clk(activeMs()/1000);
   if(s)s.textContent=G.sensor==='on'?G.est:'–';
@@ -143,7 +146,7 @@ function idle(){
     +(q?'<p class="mut gvq">'+esc(q.name)+' · '+esc(q.floor)+' · step height '+(riseKind(q.id)==='study'?'<b>'+f1(verifiedRise(q.id)*100,1)+' cm</b>, measured (Group 14 study)':riseKind(q.id)==='angle'?'<b>\u2248 '+f1(verifiedRise(q.id)*100,1)+' cm</b>, estimated from its angle ('+f1(q.angle,1)+'\u00b0)':'<b>not available</b> for this very steep stairway: you can type it at the end')+'</p>':'')
     +(gated()?'<label class="gvack"><input type="checkbox" id="gv-ack" data-in="gv" data-f="ack"'+(G.ack?' checked':'')+'> I have checked with my doctor that I can use stairs.</label><small class="mut">You told HealthWiz about something that needs a doctor’s OK first.</small>':'')
     +'<small class="mut gvph"><b>Phone placement:</b> in a hand or a trouser pocket, screen toward you. Do not swing it or type on it.</small>'
-    +'<button type="button" class="gvgo" data-a="gvstart"'+(locked()||G.busy?' disabled':'')+'>START CLIMB</button>'
+    +HWVoiceCoach.control()+'<button type="button" class="gvgo" data-a="gvstart"'+(locked()||G.busy?' disabled':'')+'>START CLIMB</button>'
     +'<p class="warn gvsafe" role="note">Use the handrail and climb at a comfortable pace. Stop if you feel dizzy, faint or have chest pain. This is not a race.</p>'}
 function running(){
   const p=G.ph==='paused';
@@ -205,21 +208,24 @@ acts.gvstart=async()=>{
   else if(typeof DeviceMotionEvent.requestPermission==='function'){
     try{G.sensor=(await DeviceMotionEvent.requestPermission())==='granted'?'on':'denied'}catch(e){G.sensor='denied'}}
   else G.sensor='on';
+  const steps=stairOf(G.sid)?.steps;
+  coachTarget=Array.isArray(steps)?steps.reduce((sum,n)=>sum+n,0):0; coachHalf=false;
   G.busy=0;G.ph='running';G.acc=0;G.since=Date.now();attach();ticker(1);
   if(G.sensor==='on'){chk=setTimeout(()=>{if(G.ph==='running'&&!G.got){G.sensor='none';detach();live()}},4000)}
+  HWVoiceCoach.say('climbStart');
   repaint('gv-body')};
-acts.gvpause=()=>{if(G.ph!=='running')return;G.acc+=Date.now()-G.since;G.ph='paused';stop();repaint()};
+acts.gvpause=()=>{if(G.ph!=='running')return;G.acc+=Date.now()-G.since;G.ph='paused';stop();HWVoiceCoach.stop();repaint()};
 acts.gvresume=()=>{if(G.ph!=='paused')return;G.ph='running';G.since=Date.now();attach();ticker(1);repaint()};
 acts.gvfinish=()=>{
   if(G.ph!=='running'&&G.ph!=='paused')return;
   if(G.ph==='running')G.acc+=Date.now()-G.since;
-  stop();G.ph='review';G.cancel=0;
+  stop();HWVoiceCoach.say('climbEnd');G.ph='review';G.cancel=0;
   const mi=massInfo(),q=stairOf(G.sid);
   G.inp={steps:G.sensor==='on'&&G.est>0?String(G.est):'',rise:q&&verifiedRise(q.id)?String(Math.round(verifiedRise(q.id)*1000)/10):'',mass:mi?String(mi.kg):'',min:String(Math.round(G.acc/600)/100),climbs:'1'};
   G.ed={rise:0,mass:0};repaint()};
 acts.gvcancel=()=>{
   if(!G.cancel){G.cancel=1;repaint();return}
-  stop();const sid=G.sid;G=fresh();G.sid=sid;repaint();toast('Climb discarded. Nothing was saved.')};
+  stop();HWVoiceCoach.stop();const sid=G.sid;G=fresh();G.sid=sid;repaint();toast('Climb discarded. Nothing was saved.')};
 acts.gvnew=()=>{const sid=G.sid;G=fresh();G.sid=sid;repaint()};
 acts.gvci=d=>{const q=stairOf(d.id);if(q){G.sid=q.id;repaint('gv-sid')}};
 INP.gv=el=>{const f=el.dataset.f;

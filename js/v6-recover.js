@@ -34,7 +34,7 @@ const mount=()=>'<button type="button" class="g sm" data-a="recstart" aria-label
 function frame(){
   const c=$i('rec-clock');if(!c||!t0){stop();return}      // the card was redrawn or left: the timer ends, nothing is saved
   const s=(Date.now()-t0)/1000;c.textContent=clock(WIN-s);
-  if(s>=MARK&&!asked){asked=true;const i=$i('rec-in'),m=$i('rec-msg');if(i)i.hidden=false;if(m)m.textContent='One minute. Take your pulse now (count 15 seconds and multiply by 4, or read your device) and type it.';
+  if(s>=MARK&&!asked){asked=true;HWVoiceCoach.say('recovery');const i=$i('rec-in'),m=$i('rec-msg');if(i)i.hidden=false;if(m)m.textContent='One minute. Take your pulse now (count 15 seconds and multiply by 4, or read your device) and type it.';
     try{sfx(660,.15)}catch(e){}const f=$i('rec-r');if(f)f.focus({preventScroll:true})}
   if(s>=WIN){clearInterval(tick);tick=0;const m=$i('rec-msg');if(m)m.textContent='Two minutes done. You can keep resting a little longer.'}}
 acts.recstart=()=>{if(tick||!$i('rec-mount'))return;$i('rec-mount').innerHTML=html();t0=Date.now();asked=false;tick=setInterval(frame,250)};

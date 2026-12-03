@@ -35,9 +35,9 @@ function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){c
 function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory||s.intensity]||(world?['Unrated',4]:['–',2]);
   return '<div class="cmpstop c'+c[1]+(enter?' enter':'')+'" id="cmpstop" role="dialog" aria-modal="false" aria-labelledby="cmpstop-t" style="--dx:'+dx+'px;--dy:'+dy+'px;--ds:'+ds+'px">'
     +'<div class="cmpstopbg" aria-hidden="true"></div>'
-    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world&&!s.campus?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small></div>'
+    +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world&&!s.campus?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small>'+(world&&!s.campus?'<small id="cmpstop-status" role="status">'+esc(world.status?.() || '')+'</small>':'')+'</div>'
     +'<div class="cmpdisc"><div class="cmpdiscr" aria-hidden="true"></div>'+(s.photo?'<div class="cmpphoto has"><img class="cmpimg" src="'+esc(s.photo)+'" alt="Photo of '+esc(s.name)+'" decoding="async"></div>':NOPHOTO)+'</div>'
-    +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button></div>'
+    +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button>'+(world?'<button type="button" class="g" data-a="worldshare">Share Stair</button>':'')+'</div>'
     +'<button type="button" class="cmpstopx" data-a="cmpstopx" aria-label="Close and go back to the map">×</button></div>'}
 acts.cmpstopx=()=>close();
 // a photo that cannot load (offline, file missing): the disc shows the "no photo" frame instead of a broken image
@@ -59,7 +59,7 @@ HWUI.css('campusstop',`
 .cmpphoto.has{padding:0;overflow:hidden;background:#222}.cmpphoto .cmpimg{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
 .cmpphoto span{font-weight:700}.cmpphoto small{font-size:12px;line-height:1.3}
 @media(max-height:520px),(max-width:420px){.cmpphoto small{display:none}.cmpstoph b{font-size:15px}}
-.cmpstopa{position:relative}.cmpstopa button{min-height:44px;margin:0}
+.cmpstopa{position:relative;display:flex;gap:6px;flex-wrap:wrap;justify-content:center}.cmpstopa button{min-height:44px;margin:0}
 .cmpstopx{position:absolute;left:50%;bottom:-2px;transform:translate(-50%,0);width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:rgba(11,20,48,.55);color:#fff;font-size:24px;line-height:1;padding:0;display:none}
 .cmpstopa+.cmpstopx{position:absolute;right:12px;top:12px;left:auto;bottom:auto;transform:none;display:block}
 /* the zoom: the disc grows out of the heart, turning; closing turns it back and shrinks it onto the post */

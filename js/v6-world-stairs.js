@@ -42,6 +42,8 @@ const HWWorldStairs = (() => {
     if (!shown || !controller || document.hidden) return;
     if (pending().length) flush();
     else {cache.clear();controller.refresh();}
+    updateWeather();
+    retryConditions();
   }
   async function photoFor(id) {
     if (!photos.has(id)) {
@@ -77,10 +79,13 @@ const HWWorldStairs = (() => {
     }
     sheet = false;
     selected = row;
+    conditionRows=[]; conditionMessage='';
+    syncCondition(row);
     HWCampusStop.open(row.id, {
       stop: row,
       offset: () => controller?.heartOffset(row) || [0,0],
       enterOffset: offset,
+      status: () => row.campus?'':conditionText(row),
       focus: () => [...(el('results')?.children || [])].find(b => b.dataset.stop === row.id)?.focus(),
       log: () => {
         openSheet('stairs','half');
@@ -109,7 +114,8 @@ const HWWorldStairs = (() => {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || HWCampusStop.current) return;
     const menu = el('map-menu');
-    if (menu?.open) { menu.open = false; menu.querySelector('summary').focus(); }
+    if (pinning) acts.worldpincancel();
+    else if (menu?.open) { menu.open = false; menu.querySelector('summary').focus(); }
     else if (sheet) closeSheet();
     else if (full) setFull(false);
   });
@@ -121,6 +127,10 @@ const HWWorldStairs = (() => {
     el('location').textContent = locationMessage;
     el('grid-status').textContent = gridMessage;
     syncControls();
+    if (scoutRows.length) {
+      const remaining=unclaimed(scoutRows);
+      if (remaining.length!==scoutRows.length) { scoutRows=remaining; controller?.showScouts(scoutRows); paintScouts(); }
+    }
     const visited = new Set(HWStairs.all().map(session => session.sid));
     const hasVisit = row => visited.has(row.campus ? row.id : 'shared:' + row.id);
     el('results').replaceChildren(...results.filter(row=>!row.summary).slice(0,200).map(row => {
@@ -194,9 +204,11 @@ const HWWorldStairs = (() => {
   let locationRequest = 0, locator;
   function stopLocating() {
     ++locationRequest;
+    fix=null;
     locator?.stop();
     locator = null;
   }
+  function rememberFix(value) { fix=value; }
   async function locate() {
     if (sheet) {sheet=false;redraw();}
     if (!controller) return;
@@ -215,6 +227,7 @@ const HWWorldStairs = (() => {
       },
       onFix(fix) {
         if (generation !== locationRequest) return;
+        rememberFix(fix);
         const lat = Math.max(-85.05,Math.min(85.05,fix.lat));
         if (first) controller.map.jumpTo({center:[fix.lng,lat],zoom:15});
         controller.showAvatar(fix.lng,lat,HWCampus.avatarUrl(),fix);
@@ -279,12 +292,402 @@ const HWWorldStairs = (() => {
     return data;
   }
 
+  const kmku = {lat:5.3505,lng:100.5385};
+  const conditionNames = {verified:'Verified', wet:'Wet / Slippery', closed:'Closed'};
+  const conditionDays = {verified:180, wet:1, closed:7};
+  let fix, lastPlace, placeQuery='', placeRows=[], placeSerial=0, placeMessage='';
+  let forecast, weatherKey='', weatherAt=0, weatherSerial=0, weatherTimer;
+  let scoutRows=[], scoutSerial=0, scoutMessage='', pinning=false, satellite=false;
+  let sharedTarget, linkMessage='', conditionRows=[], conditionMessage='';
+  const uploadingConditions = new Set();
+  const idPattern = /^(?:ST\d{2}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+  const validPoint = (lat,lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat)<=85.05 && Math.abs(lng)<=180;
+  const distance = (a,b) => HWGps.dist(a.lat,a.lng,b.lat,b.lng);
+  const localKey = id => 'hw:stair-condition:'+id;
+  function localCondition(id) {
+    try {
+      const row = JSON.parse(localStorage.getItem(localKey(id)));
+      return row && Object.hasOwn(conditionNames,row.tag) && Date.now()-row.at < conditionDays[row.tag]*864e5 ? row : null;
+    } catch { return null; }
+  }
+  function conditionText(row) {
+    const local = localCondition(row.id);
+    return [...new Set([...conditionRows,local?.tag])].filter(tag=>Object.hasOwn(conditionNames,tag))
+      .map(tag=>conditionNames[tag]+(local?.tag===tag && !conditionRows.includes(tag)?' (this device)':' (community)')).join(' · ');
+  }
+  function paintCondition() {
+    if (selected && !selected.campus) {
+      const tags=conditionText(selected);
+      result('condition',tags || 'No recent community status tags.');
+      const heart=document.getElementById('cmpstop-status');
+      if (heart) heart.textContent=tags;
+      result('condition-result',conditionMessage);
+    }
+  }
+  async function sendCondition(id) {
+    const saved=localCondition(id);
+    if (!saved?.owner || saved.owner!==HWCloud.who() || uploadingConditions.has(id)) return false;
+    uploadingConditions.add(id);
+    try {
+      await rpc('tag',{stop:id,tag:saved.tag});
+      const current=localCondition(id);
+      if (current?.at===saved.at && current.owner===saved.owner && current.tag===saved.tag) localStorage.removeItem(localKey(id));
+      return true;
+    } catch { return false; }
+    finally { uploadingConditions.delete(id); }
+  }
+  async function syncCondition(row) {
+    if (!row || row.campus || !navigator.onLine || pending().some(v=>v.stop===row.id)) return;
+    const generation=pickGeneration;
+    try {
+      if (await sendCondition(row.id) && selected===row) conditionMessage='Shared with the community.';
+      const tags=await rpc('tags',{stop:row.id},false);
+      if (generation!==pickGeneration || selected!==row) return;
+      conditionRows=Array.isArray(tags)?tags.filter(tag=>Object.hasOwn(conditionNames,tag)):[];
+      paintCondition();
+    } catch { if (selected===row) paintCondition(); }
+  }
+  function retryConditions() {
+    if (!navigator.onLine || !signed()) return;
+    try {
+      const key='hw:stair-condition:';
+      const ids=Object.keys(localStorage).filter(k=>k.startsWith(key)).map(k=>k.slice(key.length))
+        .filter(id=>idPattern.test(id) && localCondition(id)?.owner===HWCloud.who());
+      for (const id of ids.slice(0,8)) {
+        if (selected?.id===id) syncCondition(selected);
+        else if (!pending().some(v=>v.stop===id)) sendCondition(id);
+      }
+    } catch {}
+  }
+
+  function readLink() {
+    const q=new URL(location.href).searchParams, id=q.get('stair');
+    const lat=q.get('lat'), lng=q.get('lng');
+    const coords=lat?.trim() && lng?.trim() && validPoint(+lat,+lng) ? {lat:+lat,lng:+lng} : null;
+    return idPattern.test(id || '') ? {...coords,id} : coords;
+  }
+  async function openLink() {
+    if (!shown || !controller?.ready || !sharedTarget) return;
+    const target=sharedTarget;
+    const generation=++pickGeneration;
+    sharedTarget=null;
+    let row=campusRows().find(r=>r.id===target.id?.toUpperCase());
+    if (!row && target.id && navigator.onLine) {
+      try { row=(await rpc('point',{stop:target.id.toLowerCase()},false))?.[0]; }
+      catch { /* Coordinate links can still open the map offline. */ }
+    }
+    if (!shown || generation!==pickGeneration) return;
+    if (row) {
+      if (!results.some(r=>r.id===row.id)) { results.push(row); paint(); }
+      pick(row);
+      return;
+    }
+    if (!validPoint(target.lat,target.lng)) {
+      linkMessage=navigator.onLine?'Shared staircase unavailable.':'Reconnect to open this shared staircase.';
+      result('link',linkMessage);
+      return;
+    }
+    fly(target,17);
+    const all=[...campusRows(),...results];
+    if (navigator.onLine) try {
+      const d=.00035;
+      const rows=await rpc('visible',{w:target.lng-d,s:target.lat-d,e:target.lng+d,n:target.lat+d},false);
+      if (Array.isArray(rows)) all.push(...rows);
+    } catch {}
+    if (!shown || generation!==pickGeneration) return;
+    row=all.filter(r=>distance(r,target)<30).sort((a,b)=>distance(a,target)-distance(b,target))[0];
+    if (row) pick(row);
+  }
+  async function shareStair() {
+    if (!selected) return;
+    const url=new URL(location.href);
+    url.hash=''; url.search='';
+    url.searchParams.set('stair',selected.id);
+    url.searchParams.set('lat',selected.lat.toFixed(6));
+    url.searchParams.set('lng',selected.lng.toFixed(6));
+    try {
+      await navigator.clipboard.writeText(url.href);
+      toast('Stair link copied.');
+    } catch {
+      const field=document.createElement('input');
+      field.type='url'; field.readOnly=true; field.value=url.href;
+      field.setAttribute('aria-label','Stair link');
+      const parent=document.querySelector('#cmpstop .cmpstopa') || el('detail');
+      if (!parent) return;
+      parent.querySelector('[aria-label="Stair link"]')?.remove();
+      parent.append(field); field.select();
+      toast(document.execCommand('copy')?'Stair link copied.':'Copy the selected stair link.');
+    }
+  }
+  acts.worldshare=shareStair;
+
+  function fly(row, zoom=15) {
+    controller.releaseFollow();
+    const {lng,lat}=row;
+    if (HWUI.reduced()) controller.map.jumpTo({center:[lng,lat],zoom});
+    else controller.map.flyTo({center:[lng,lat],zoom,duration:850});
+  }
+  function paintPlaces() {
+    result('place-message',placeMessage);
+    const list=el('place-results');
+    if (!list) return;
+    list.replaceChildren(...placeRows.map(row=>{
+      const control=document.createElement('button');
+      control.type='button'; control.textContent=row.label;
+      control.onclick=()=>{
+        ++placeSerial;
+        placeRows=[]; placeMessage=''; placeQuery=row.label;
+        if (el('place-input')) el('place-input').value=placeQuery;
+        el('place-input')?.focus({preventScroll:true});
+        paintPlaces();
+        lastPlace=row;
+        if (controller) fly(row);
+      };
+      return control;
+    }));
+  }
+  async function searchPlaces(query) {
+    const generation=++placeSerial;
+    placeRows=[]; placeMessage='Searching Malaysia…'; paintPlaces();
+    const bias=fix || kmku;
+    try {
+      const rows=await HWMalaysiaData.places(query,bias.lat,bias.lng);
+      if (generation!==placeSerial || !shown) return;
+      placeRows=rows;
+      placeMessage=rows.length?'':'No Malaysian places found.';
+    } catch {
+      if (generation!==placeSerial || !shown) return;
+      placeMessage=navigator.onLine?'Place search unavailable. Try again shortly.':'Reconnect to search for places.';
+    }
+    paintPlaces();
+  }
+  function weatherAdvice(data) {
+    const {wx,air,warnings}=data;
+    if (wx?.weather_code>=95) return 'Thunderstorm expected · choose indoor stairs';
+    if (warnings?.some(row=>row.local)) return 'MET Malaysia warning nearby · choose indoor stairs';
+    if (warnings?.length) return 'MET Malaysia alert · check your area before heading out';
+    if (air?.us_aqi>=101) return 'Poor air quality · choose a shorter indoor session';
+    if (wx?.precipitation>0 || wx?.weather_code>=51) return 'Rain in the area · watch for slippery steps';
+    if (wx?.uv>=6) return 'High UV · use shade and bring water';
+    if (wx?.temperature_2m>=32) return 'Hot outdoors · take water and rest breaks';
+    return '';
+  }
+  function paintWeather() {
+    const readout=el('weather'), pill=el('weather-pill');
+    if (!readout || !pill || !forecast) return;
+    const {wx,air,warnings}=forecast;
+    const values=[Number.isFinite(wx?.temperature_2m)?Math.round(wx.temperature_2m)+'°C':'',
+      Number.isFinite(wx?.uv)?'UV '+Math.round(wx.uv):'',
+      Number.isFinite(air?.us_aqi)?'US AQI '+Math.round(air.us_aqi):''].filter(Boolean);
+    const advice=weatherAdvice(forecast);
+    pill.textContent=[...values,advice].filter(Boolean).join(' · ') || 'Map weather unavailable';
+    readout.replaceChildren();
+    const line=document.createElement('p');
+    line.textContent=(forecast.campus?'KMKU':'Map area')+' · Open-Meteo estimates'+
+      (wx?.stale || air?.stale?' · Earlier reading':'')+(Number.isFinite(wx?.precipitation)?' · Rain '+wx.precipitation+' mm':'');
+    readout.append(line);
+    if (warnings?.length) {
+      const row=warnings.find(r=>r.local) || warnings[0], warning=document.createElement('p');
+      warning.textContent=row.heading_en || row.warning_issue?.title_en || 'Official weather warning';
+      readout.append(warning);
+      if (row.local && row.text_en) {
+        const areas=document.createElement('p');
+        areas.textContent=row.text_en.slice(0,550);
+        readout.append(areas);
+      }
+    }
+    const link=document.createElement('a');
+    link.href='https://www.met.gov.my/en/forecast/weather/warning/';
+    link.target='_blank'; link.rel='noopener noreferrer';
+    link.textContent='MET Malaysia warnings';
+    readout.append(link);
+  }
+  async function updateWeather() {
+    if (!shown || !controller?.ready || document.hidden || pinning) return;
+    const center=controller.map.getCenter().wrap();
+    const campus=controller.map.getZoom()<8 || !controller.inMalaysia(center.lng,center.lat);
+    const {lat,lng}=campus?kmku:center;
+    const key=[lat.toFixed(2),lng.toFixed(2),campus].join(',');
+    if (weatherKey===key && Date.now()-weatherAt<15*60000) return;
+    weatherKey=key; weatherAt=Date.now();
+    const generation=++weatherSerial;
+    try {
+      const data=await HWMalaysiaData.weather(lat,lng);
+      if (generation!==weatherSerial || !shown) return;
+      const place=lastPlace && distance(lastPlace,center)<10000 ? lastPlace.district : '';
+      const district=campus || distance(center,kmku)<12000 ? 'Kulim' : place;
+      const words=text=>String(text || '').toLowerCase().replace(/[^\p{L}]+/gu,' ').trim();
+      const warnings=data.warnings?.map(row=>({...row,local:!!district &&
+        (' '+words(row.text_en)+' ').includes(' '+words(district)+' ')}));
+      forecast={...data,warnings,campus};
+      const hazeLevel=data.air?.us_aqi>=151?4:data.air?.us_aqi>=101?3:0;
+      controller.setWeather(campus && controller.map.getZoom()<7?null:{wx:data.wx,hazeLevel,lat,lng});
+      paintWeather();
+    } catch { if (generation===weatherSerial) result('weather-pill','Map weather unavailable'); }
+  }
+  function scheduleWeather() {
+    clearTimeout(weatherTimer);
+    weatherTimer=setTimeout(updateWeather,650);
+  }
+
+  function pinCoordinates(point) {
+    const form=el('submit');
+    if (!form || !point || !validPoint(point.lat,point.lng)) return;
+    form.elements.lat.value=point.lat.toFixed(6);
+    form.elements.lng.value=point.lng.toFixed(6);
+    result('elevation','');
+  }
+  function setPinning(on) {
+    if (on===pinning || (on && (!controller?.ready || !el('submit-panel')?.open))) return;
+    if (on) {
+      HWCampusStop.clearWorld();
+      el('stage')?.querySelector('#cmpstop')?.remove();
+      sheet=false; document.getElementById('hudsheet')?.remove();
+      const lat=el('submit').elements.lat.valueAsNumber, lng=el('submit').elements.lng.valueAsNumber;
+      if (validPoint(lat,lng)) controller.map.jumpTo({center:[lng,lat]});
+    }
+    pinning=on;
+    if (!on) satellite=false;
+    controller?.pinMode(on);
+    paintPin();
+  }
+  function paintPin() {
+    if (el('pin-controls')) el('pin-controls').hidden=!pinning;
+    el('stage')?.classList.toggle('world-pinning',pinning);
+    el('satellite')?.setAttribute('aria-pressed',String(satellite));
+  }
+  acts.worldpin=()=>{
+    setPinning(true);
+    if (pinning) el('stage')?.scrollIntoView({block:'center'});
+  };
+  acts.worldsatellite=()=>{
+    if (!pinning) return;
+    if (!navigator.onLine && !satellite) return result('pin-status','Reconnect to use satellite imagery.');
+    satellite=!satellite;
+    result('pin-status','');
+    controller?.setSatellite(satellite);
+    paintPin();
+  };
+  function finishPin(point) {
+    if (!pinning) return;
+    pinCoordinates(point);
+    setPinning(false);
+    el('submit-panel')?.scrollIntoView({block:'start'});
+    el('submit')?.elements.lat.focus({preventScroll:true});
+  }
+  acts.worldpincenter=()=>finishPin(controller?.map.getCenter().wrap());
+  acts.worldpincancel=()=>{ setPinning(false); el('submit-panel')?.scrollIntoView({block:'start'}); };
+  acts.worldelevation=async()=>{
+    const form=el('submit');
+    const lat=form?.elements.lat.valueAsNumber, lng=form?.elements.lng.valueAsNumber;
+    if (!validPoint(lat,lng)) return result('elevation','Choose valid coordinates first.');
+    result('elevation','Checking estimated terrain…');
+    try {
+      const h=await HWMalaysiaData.elevation(lat,lng);
+      if (form.elements.lat.valueAsNumber===lat && form.elements.lng.valueAsNumber===lng)
+        result('elevation',h.metres+' m above sea level · nearby terrain slope about '+h.degrees+'° (Open-Meteo estimate). Measure the staircase angle separately.');
+    } catch { result('elevation','Terrain estimate unavailable. You can continue with your own measurements.'); }
+  };
+
+  function unclaimed(rows) {
+    const known=[...campusRows(),...results,...overview,...pending().map(draftRow)];
+    return rows.filter(row=>!known.some(stop=>distance(row,stop)<20 ||
+      row.geometry.some(p=>distance({lat:p.lat,lng:p.lon},stop)<15)));
+  }
+  function paintScouts() {
+    result('scout-status',scoutMessage);
+    const list=el('scouts');
+    if (!list) return;
+    list.replaceChildren(...scoutRows.map(row=>{
+      const control=document.createElement('button');
+      control.type='button'; control.className='g';
+      control.textContent='Unclaimed Stair'+(row.name?' · '+row.name:'');
+      control.onclick=()=>claimScout(row);
+      return control;
+    }));
+  }
+  function claimScout(row) {
+    if (!row) return;
+    fly(row,17);
+    if (!signed()) return result('scout-status','Sign in from Settings to claim this public staircase.');
+    if (full) setFull(false);
+    const panel=el('submit-panel') || submissionPanel, form=panel?.querySelector('form');
+    if (!form) return;
+    panel.open=true;
+    form.elements.lat.value=row.lat.toFixed(6); form.elements.lng.value=row.lng.toFixed(6);
+    form.elements.name.value=row.name.slice(0,100); form.elements.steps.value=row.steps ?? ''; form.elements.angle.value=row.angle ?? '';
+    for (const input of form.querySelectorAll('input[type=file]')) input.value='';
+    form.elements.notes.value=''; form.elements.intensity.value='';
+    result('submit-result','Coordinates and available OpenStreetMap tags filled in. Check the entrance and confirm the measurements before publishing.');
+    requestAnimationFrame(()=>{panel.scrollIntoView({block:'start'});form.elements.name.focus({preventScroll:true});});
+  }
+  acts.worldscout=async()=>{
+    if (!controller?.ready) return;
+    const button=el('scout-button');
+    if (button?.disabled) return;
+    const center=controller.map.getCenter().wrap();
+    const origin=fix && Date.now()-fix.time<90000 && fix.accuracy<=80 ? fix : center;
+    if (origin===center && controller.map.getZoom()<13) {
+      scoutMessage='Zoom in or use your location to choose a nearby area.'; paintScouts(); return;
+    }
+    const generation=++scoutSerial;
+    scoutMessage='Looking for public stairs within 500 m…'; paintScouts();
+    if (button) button.disabled=true;
+    try {
+      const rows=await HWMalaysiaData.scouts(origin.lat,origin.lng);
+      if (!shown || generation!==scoutSerial) return;
+      let shared=[];
+      const d=.006;
+      try {
+        shared=await rpc('visible',{w:origin.lng-d,s:origin.lat-d,e:origin.lng+d,n:origin.lat+d},false);
+      } catch {}
+      if (!shown || generation!==scoutSerial) return;
+      scoutRows=unclaimed(rows).filter(row=>!Array.isArray(shared) || !shared.some(stop=>distance(row,stop)<20 ||
+        row.geometry.some(p=>distance({lat:p.lat,lng:p.lon},stop)<15))).slice(0,30);
+      controller.showScouts(scoutRows);
+      if (scoutRows.length && (controller.map.getZoom()<15 || distance(center,origin)>500)) fly(origin);
+      scoutMessage=scoutRows.length?scoutRows.length+' unclaimed stairs · OpenStreetMap':'No unclaimed stairs found nearby.';
+    } catch (error) {
+      if (generation!==scoutSerial) return;
+      scoutMessage=!navigator.onLine?'Reconnect to scout nearby stairs.':
+        error.message.startsWith('Wait')?error.message:'OpenStreetMap scouting is temporarily unavailable.';
+    } finally { if (button) button.disabled=false; if (generation===scoutSerial) paintScouts(); }
+  };
+  acts.worldnearby=()=>{
+    if (el('map-menu')) el('map-menu').open=false;
+    if (full) setFull(false);
+    const panel=el('nearby');
+    if (panel) { panel.open=true; panel.scrollIntoView({block:'nearest'}); }
+  };
+
   function bind() {
+    const search=el('place');
+    if (search) {
+      const input=el('place-input');
+      input.oninput=()=>{
+        placeQuery=input.value; ++placeSerial;
+        placeRows=[]; placeMessage=''; paintPlaces();
+      };
+      search.onsubmit=e=>{ e.preventDefault(); if (input.value.trim().length>=2) searchPlaces(input.value); };
+    }
+    const panel=el('submit-panel');
+    if (panel) panel.ontoggle=()=>{ if (!panel.open && pinning) setPinning(false); };
+    form('condition-form',async v=>{
+      if (!selected || selected.campus || !Object.hasOwn(conditionNames,v.tag)) return;
+      const row=selected;
+      try {
+        localStorage.setItem(localKey(row.id),JSON.stringify({tag:v.tag,at:Date.now(),owner:HWCloud.who() || null}));
+        conditionMessage=signed()?'Saved on this device. Waiting to sync.':'Saved on this device.';
+        paintCondition();
+        await syncCondition(row);
+      } catch { result('condition-result','Could not save the status on this device.'); }
+    });
+
     form('quest',async v=>{
       if(!controller) return;
       routeRequest?.abort();
       const request=routeRequest=new AbortController();
-      const timer=setTimeout(()=>request.abort(),18000);
+      const timer=setTimeout(()=>request.abort(),27000);
       try {
         routeMessage='Looking for a walking loop…';
         result('quest-result',routeMessage);
@@ -345,12 +748,13 @@ const HWWorldStairs = (() => {
     if (nextPanel && submissionPanel && nextPanel!==submissionPanel) nextPanel.replaceWith(submissionPanel);
     else submissionPanel=nextPanel;
     bind();
+    paintPlaces(); paintWeather(); paintPin(); paintScouts(); paintCondition();
     if (host) {
       if (host.parentNode !== slot) slot.append(host);
       controller?.setActive(true);
       document.documentElement.classList.toggle('cmp-fs', full);
       // MapLibre already observes container-size changes. A dialog redraw does not resize the map.
-      paint();
+      paint(); scheduleWeather(); openLink();
       return;
     }
     host = document.createElement('div');
@@ -360,7 +764,8 @@ const HWWorldStairs = (() => {
     try {
       const library = await load();
       if (generation !== loadGeneration) return;
-      const next = await library.world({ container, browse, select: pick, photoFor,
+      const next = await library.world({ container, browse, select: pick, photoFor, selectScout:claimScout, pinAt:finishPin,
+        pinError(){satellite=false;paintPin();result('pin-status','Satellite imagery unavailable. You can still place a pin on the standard map.');},
         explorationStatus(msg){progress=msg;result('explored',msg);}, basemap: msg => {
         if (generation === loadGeneration) { tileMessage = msg; result('tiles', msg); }
       }, gridStatus: msg => {
@@ -371,12 +776,16 @@ const HWWorldStairs = (() => {
       } });
       if (generation !== loadGeneration) { next.destroy(); return; }
       controller = next;
+      next.map.on('moveend',scheduleWeather);
+      next.map.on('style.load',()=>{scheduleWeather();openLink();});
+      scheduleWeather(); openLink();
       next.setActive(shown);
       unsubscribe = HWCloud.watchStairs(refreshLive);
       refreshTimer = setInterval(refreshLive,15000);
       window.addEventListener('online',refreshLive);
       document.addEventListener('visibilitychange',refreshLive);
       if (shown && pending().length) flush();
+      if (shown) retryConditions();
       document.documentElement.classList.toggle('cmp-fs', shown && full);
 
     } catch (_) {
@@ -427,7 +836,7 @@ const HWWorldStairs = (() => {
       ['world3d','3D view','Tilt in 3D','3D',pressed(view3D)],
       ['world2d','2D view','Flatten to 2D','2D',pressed(!view3D)],
       ['worldgrid','Tile grid','Tile grid',mapIcon('grid'),pressed(gridOn)],
-      ['worldlocate','Nearby stairs','Find nearby stairs',mapIcon('locate')],
+      ['worldnearby','Nearby stairs','Nearby stair and wellness check-in',mapIcon('locate')],
       ['worldhideavatar','Hide character','Hide character',mapIcon('character')],
       ['worldrefresh','Refresh stops','Refresh map stops',mapIcon('refresh')],
       ['worldfull','Fullscreen',full?'Exit fullscreen':'Enter fullscreen',mapIcon('expand')],
@@ -449,20 +858,24 @@ const HWWorldStairs = (() => {
       + (stop.angle!=null ? '<p>Inclination '+esc(stop.angle)+'° (community-reported)</p>' : '')
       + (stop.photo ? '<img class="world-preview" alt="Staircase preview" src="'+esc(stop.photo)+'">' : '')
       + (workout?'':HWCampus.preview(stop))
+      + status('condition') + '<form id="world-condition-form"><label>Stair status<select name="tag">'+Object.entries(conditionNames).map(([tag,label])=>'<option value="'+tag+'">'+label+'</option>').join('')+'</select></label><button type="submit">Save status</button></form>'+status('condition-result')
       + (stop.notes ? '<p>'+esc(stop.notes)+'</p>' : '')
       + '<p>'+HWCampusData.activity('shared:'+stop.id).sessions+' saved sessions here</p>'
       + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true, cat:stop.angle==null?null:HWStairs.bandOf(stop.angle) })
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>';
     return '<div class="card cmpcard world-stairs">'+worldToolbar()
+      + '<div class="world-info"><form id="world-place" role="search"><input id="world-place-input" aria-label="Find a Malaysian place" placeholder="Find a Malaysian place" type="search" required minlength="2" maxlength="100" value="'+esc(placeQuery)+'"><button type="submit">Search</button></form><details class="world-weather"><summary id="world-weather-pill">Map weather</summary><div id="world-weather" class="world-weather-data"></div></details></div>'
+      + '<div id="world-place-results" class="world-place-results" role="group" aria-label="Place search results"></div>'+status('place-message')
       + '<p>Drag the globe or zoom in to find staircases. Terrain and buildings appear in 3D where map data is available.</p>'
-      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
+      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+'<div id="world-pin-controls" hidden><span class="world-crosshair" aria-hidden="true"></span><div class="world-pin-tools">'+button('worldpincenter','Use crosshair')+'<button type="button" class="g" data-a="worldsatellite" id="world-satellite" aria-pressed="false">Satellite view</button>'+button('worldpincancel','Cancel')+status('pin-status')+'</div></div>'+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
       + '<p id="world-explored">'+esc(progress)+'</p>'
-      + '<details><summary>Walking and jogging quests</summary><p>Use your location to explore. Visited cells are saved with your progress. Generating a loop sends the start and nearby waypoints to the public OSM walking router.</p><form id="world-quest"><label>Target distance<select name="km"><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option></select></label><button type="submit">Generate loop</button></form><p id="world-quest-result" role="status">'+esc(routeMessage)+'</p><button id="world-track" '+(route?'':'hidden')+' data-a="worldtrack">Track this loop</button></details>'
-      + status('location')+status('tiles')+status('status')
+      + '<details><summary>Walking and jogging quests</summary><p>Use your location to explore. Visited cells are saved with your progress. Generating a loop sends the start and nearby waypoints to the public OSM walking router.</p><form id="world-quest"><label>Target distance<select name="km"><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option></select></label><button type="submit">Generate loop</button></form><p id="world-quest-result" role="status">'+esc(routeMessage)+'</p><button id="world-track" '+(route?'':'hidden')+' data-a="worldtrack">Track this loop</button>'+HWVoiceCoach.control()+'</details>'
+      + status('location')+status('tiles')+status('status')+'<p id="world-link" role="status">'+esc(linkMessage)+'</p>'
+      + '<details id="world-nearby"><summary>Nearby Stair &amp; Wellness Check-In</summary><p>Scout public stairs around your current location or the map centre. This sends that search area to an OpenStreetMap service.</p>'+button('worldlocate','Use my location')+'<button type="button" class="g" id="world-scout-button" data-a="worldscout">Scout nearby OSM stairs</button>'+status('scout-status')+'<div class="world-place-results" id="world-scouts"></div></details>'
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
       + '<div class="row" id="world-results" role="group" aria-label="Staircases in view"></div>'
       + (signed() ? '<details id="world-submit-panel"><summary>Add a new stair</summary><p>Choose a public staircase. Pan to the bottom of the stairs and use the map centre, or adjust the coordinates below. The position, notes and photo become public when published.</p>'
-        + '<form id="world-submit">'+button('worldcenter','Use map centre')+coords()
+        + '<form id="world-submit">'+button('worldpin','Pick entrance on map')+button('worldcenter','Use map centre')+coords()+button('worldelevation','Check terrain elevation')+status('elevation')
         + '<label>Name<input name="name" required minlength="3" maxlength="100"></label><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
         + '<label>Inclination angle (°, optional)<input name="angle" type="number" step="any" min="0.01" max="89.99"></label><details><summary aria-label="How to measure stair angle and count steps">?</summary><strong>Quick 5-step average</strong><ol><li>Measure vertical rise and horizontal run across five typical steps.</li><li>Divide both by five. Angle in degrees = atan(average rise / average run) × 180 / π. Or lay a phone level along a straightedge across the step nosings.</li></ol><strong>Full staircase count</strong><ol><li>Count every step from bottom to top.</li><li>Multiply the count by one step’s rise, or measure floor-to-floor height. Measure the total horizontal run along the flights.</li><li>Angle in degrees = atan(total rise / total run) × 180 / π. Use the same units for both lengths.</li></ol></details>'
         + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><fieldset><legend>Photo of the staircase (optional)</legend><p>The photo will appear on the public heart. Choose a photo without people or personal details.</p><label>Take a photo<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Choose a photo<input type="file" name="picture" accept="image/*"></label></fieldset><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Publish staircase</button></form>'
@@ -485,6 +898,7 @@ const HWWorldStairs = (() => {
   };
   function setView(on) {
     if (!controller) return;
+    setPinning(false);
     view3D = on;
     controller.set3D(on);
     syncControls();
@@ -523,11 +937,15 @@ const HWWorldStairs = (() => {
     redraw();
     el('map-menu')?.querySelector('summary')?.focus({preventScroll:true});
   }
-  return { html, mount, openSheet, pickCampus(id){pick(results.find(r=>r.id===id));},
+  return { html, mount, openSheet, readLink, setLink(value){sharedTarget=value;}, pickCampus(id){pick(results.find(r=>r.id===id));},
     get selected(){return selected;}, closeSheet,
     suspend() {
       shown=false;
       sheet=false;
+      setPinning(false);
+      ++weatherSerial; ++scoutSerial; ++placeSerial;
+      weatherKey='';
+      clearTimeout(weatherTimer);
       ++pickGeneration;
       routeRequest?.abort();
       stopLocating();
@@ -537,6 +955,11 @@ const HWWorldStairs = (() => {
     },
     destroy() {
     shown=false;
+    setPinning(false);
+    ++weatherSerial; ++scoutSerial; ++placeSerial;
+    clearTimeout(weatherTimer);
+    weatherKey=''; forecast=null; lastPlace=null; placeQuery=''; placeRows=[]; placeMessage='';
+    scoutRows=[]; scoutMessage=''; sharedTarget=null; linkMessage='';
     unsubscribe?.();
     clearInterval(refreshTimer);
     window.removeEventListener('online',refreshLive);

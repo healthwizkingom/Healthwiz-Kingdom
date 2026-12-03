@@ -131,3 +131,31 @@ html.cmp-fs #mo{z-index:1150}html.cmp-fs #toasts,html.cmp-fs .bpop,html.cmp-fs .
 .cmpstage .cmpskycap{left:10px;bottom:34px;transform:none;max-width:calc(100% - 96px);white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35;padding:4px 10px}
 .cmpskyp{padding-right:44px}.cmpskyp .cmpskyx{position:absolute;right:6px;top:6px}
 `);
+
+HWUI.css('malaysia-map',`
+.world-info{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin:10px 0}
+#world-place{display:flex;flex:1 1 230px;gap:6px;margin:0}
+#world-place input{flex:1;min-width:0;margin:0}
+#world-place button,.world-weather summary{margin:0;min-height:44px}
+.world-weather{flex:0 1 auto;max-width:100%;margin:0}
+.world-weather summary{display:flex;align-items:center;border:1px solid var(--ln);border-radius:22px;padding:6px 12px;cursor:pointer;background:var(--p2);font-size:.86rem}
+.world-weather summary::after{content:'▾';margin-inline-start:8px}
+.world-weather[open] summary::after{content:'▴'}
+.world-weather-data{padding:8px 12px;font-size:.86rem}
+.world-weather-data p{margin:0 0 6px}
+.world-place-results{display:flex;flex-wrap:wrap;gap:6px}
+.world-place-results button{max-width:100%;margin:0;min-height:44px;white-space:normal;text-align:left}
+.world-stairs p[role=status]:empty,#world-place-results:empty,#world-scouts:empty{display:none}
+#world-pin-controls{position:absolute;inset:0;pointer-events:none;z-index:8}
+#world-pin-controls[hidden]{display:none}
+.world-crosshair{position:absolute;top:50%;left:50%;width:28px;height:28px;transform:translate(-50%,-50%);filter:drop-shadow(0 0 2px #000)}
+.world-crosshair::before,.world-crosshair::after{content:'';position:absolute;background:#fff;border:1px solid #15243a}
+.world-crosshair::before{top:12px;left:0;width:26px;height:3px}
+.world-crosshair::after{top:0;left:12px;width:3px;height:26px}
+.world-pin-tools{position:absolute;bottom:36px;left:8px;right:8px;display:flex;justify-content:center;flex-wrap:wrap;gap:5px}
+.world-pin-tools button{pointer-events:auto;min-height:44px;margin:0}
+.world-pin-tools [role=status]{width:100%;text-align:center;background:var(--pn);color:var(--app-ink)}
+.world-pinning .world-map-menu,.world-pinning .world-full,.world-pinning .maplibregl-ctrl-top-right{display:none}
+.world-pinning .maplibregl-canvas{cursor:crosshair}
+#world-conditions label,#world-condition-form label{display:inline-block;margin-inline-end:6px}
+`);
