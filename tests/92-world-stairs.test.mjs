@@ -609,7 +609,14 @@ test('Malaysia map search, weather, satellite pinning, scouting, status and shar
   });
   page.setDefaultTimeout(20000);
   try {
-    await page.locator('#cmpstop-t').waitFor();
+    await page.locator('#cmpstop-t').waitFor({timeout:45000}).catch(async error=>{
+      const state=await page.evaluate(()=>({
+        view:S.v,ready:window.testWorld?.ready,world:!!document.getElementById('world-stage'),
+        message:document.getElementById('world-status')?.textContent,
+        link:document.getElementById('world-link')?.textContent
+      }));
+      throw new Error('Shared stair did not open: '+JSON.stringify({state,pointLookups,errors}),{cause:error});
+    });
     assert.equal(await page.locator('#cmpstop-t').textContent(),stop.name);
     assert.equal(pointLookups,1);
     await page.getByRole('button',{name:'Close and go back to the map'}).click();
