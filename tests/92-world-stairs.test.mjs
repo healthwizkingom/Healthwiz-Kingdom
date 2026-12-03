@@ -588,7 +588,7 @@ test('Malaysia map search, weather, satellite pinning, scouting, status and shar
       await page.route('https://air-quality-api.open-meteo.com/**',r=>r.fulfill({json:{current:{us_aqi:85,pm2_5:26}}}));
       await page.route('https://api.data.gov.my/**',r=>r.fulfill({json:[]}));
       await page.route('https://api.open-meteo.com/v1/elevation?**',r=>r.fulfill({json:{elevation:[30,20,40,30,30]}}));
-      await page.route('https://overpass-api.de/**',r=>{
+      await page.route('https://ovp.dresel.systems/api-as/**',r=>{
         scans++;
         const query=new URL(r.request().url()).searchParams.get('data');
         assert.match(query,/around:500/);

@@ -634,7 +634,7 @@ const HWWorldStairs = (() => {
     scoutMessage='Looking for public stairs within 500 m…'; paintScouts();
     if (button) button.disabled=true;
     try {
-      const rows=await HWMalaysiaData.scouts(origin.lat,origin.lng);
+      const rows=await HWMalaysiaData.scouts(origin.lat,origin.lng,controller.inMalaysia(origin.lng,origin.lat));
       if (!shown || generation!==scoutSerial) return;
       let shared=[];
       const d=.006;
