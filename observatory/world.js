@@ -41,7 +41,7 @@ function tileFeature(x, y) {
   };
 }
 
-export function createWorld({ container, browse, select, basemap, gridStatus, explorationStatus, photoFor }) {
+export function createWorld({ container, browse, select, basemap, gridStatus, explorationStatus, photoFor, selectScout, pinAt, pinError }) {
   const ML = window.maplibregl;
   const performanceMode = document.documentElement.classList.contains('hw-q-performance');
   const mobile = matchMedia('(pointer: coarse), (max-width: 600px)').matches;
@@ -82,10 +82,52 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   let following = false, lighting, contourTimer;
   const mode = () => HWCampus.state.mode;
   const buildings = buildingProtocol(ML,() => ready ? map.getSource('buildings')?.tiles?.[0] : undefined);
-  let skyLighting;
-  const createCampus = () => worldCampus(map,ML,{in3D:() => in3D,lighting:() => skyLighting});
+  let skyLighting, weather, scouts = [], picking = false, satellite = false, pinCamera;
+  const scoutData = () => ({...empty(), features:scouts.map(row => ({
+    type:'Feature', properties:{id:row.id}, geometry:{type:'Point',coordinates:[row.lng,row.lat]}
+  }))});
+  function drawScouts() {
+    const source = map.getSource('scouts');
+    if (source) source.setData(scoutData());
+    else {
+      map.addSource('scouts',{type:'geojson',data:scoutData(),attribution:'© OpenStreetMap contributors'});
+      map.addLayer({id:'world-scout-pins',type:'circle',source:'scouts',minzoom:14,
+        paint:{'circle-radius':7,'circle-color':'#47a89a','circle-opacity':.9,
+          'circle-stroke-width':2,'circle-stroke-color':'#fff'}});
+    }
+  }
+  function drawSatellite() {
+    if (!ready || contextLost) return;
+    if (!satellite && map.getSource('stair-satellite')) {
+      map.removeLayer('stair-satellite');
+      map.removeSource('stair-satellite');
+    } else if (satellite && !map.getSource('stair-satellite')) {
+      map.addSource('stair-satellite',{type:'raster',tileSize:256,maxzoom:19,
+        tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        attribution:'Imagery © Esri, Vantor, Earthstar Geographics, and the GIS User Community'});
+      map.addLayer({id:'stair-satellite',type:'raster',source:'stair-satellite'});
+    }
+  }
+  function pinMode(on) {
+    if (on === picking || (on && !ready)) return;
+    picking = on;
+    if (on) {
+      pinCamera = {pitch:map.getZoom()>=detailZoom?map.getPitch():in3D?55:0,bearing:map.getBearing()};
+      following = false;
+      map.jumpTo({pitch:0,bearing:0,zoom:Math.max(map.getZoom(),17)});
+    } else {
+      satellite = false;
+      drawSatellite();
+      if (ready) map.jumpTo(pinCamera);
+      pinCamera = null;
+    }
+    stopLayer?.pause(picking || !active || contextLost);
+    updateTerrain();
+    if (ready) campus.update();
+  }
+  const createCampus = () => worldCampus(map,ML,{in3D:() => in3D && !picking,lighting:() => skyLighting});
   let campus = createCampus();
-  const createAtmosphere = () => worldAtmosphere(map,{ mode,performanceMode,active:()=>active && !contextLost,position:() => avatarFix,
+  const createAtmosphere = () => worldAtmosphere(map,{ mode,performanceMode,active:()=>active && !contextLost,position:() => avatarFix,conditions:() => weather,
     illuminate(value,palette) { lighting = value; skyLighting = palette; avatar?.light(value); campus.light(); stopLayer?.night(value.night>.5); } });
   let atmosphere = createAtmosphere();
   function scheduleContours() {
@@ -198,14 +240,14 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
         if (gone || version!==styleVersion) return;
         stopLayer=createStopLayer({ML,colours,url:new URL('../assets/models/heart-stop.glb',import.meta.url).href,
           floating:true,glowStrength:.32,heightAt:altitude,terrainOn:()=>!!map.getTerrain(),
-          shown:()=>true,motion:()=>!reduced(),ambient:()=>!performanceMode,night:()=>lighting?.night>.5,
+          shown:()=>!picking,motion:()=>!reduced(),ambient:()=>!performanceMode,night:()=>lighting?.night>.5,
           inRange:stop=>{
             const viewer=avatarFix || map.getCenter();
             return (avatarFix || map.getZoom()>=15) && HWGps.dist(viewer.lat,viewer.lng,stop.lat,stop.lng)<180;
           },
           onError:()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');}});
         map.addLayer(stopLayer);
-        stopLayer.pause(!active || contextLost);
+        stopLayer.pause(picking || !active || contextLost);
         visibleStops();
       }).catch(()=>{if(!gone) basemap('The 3D stair models could not load. Use the staircase list to open a stop.');});
       return;
@@ -236,7 +278,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   const refresh = () => { if (ready && !gone && active && !contextLost) browse(viewport(map.getBounds())); };
   function updateTerrain() {
     if (gone || !active || contextLost || !ready || !map.getSource('world-elevation')) return;
-    const enable = in3D && navigator.onLine && !terrainFailed && map.getZoom() >= 14;
+    const enable = !picking && in3D && navigator.onLine && !terrainFailed && map.getZoom() >= 14;
     if (map.getLayer('world-relief')) map.setLayoutProperty('world-relief','visibility',in3D && navigator.onLine && !terrainFailed ? 'visible' : 'none');
     if (enable !== !!map.getTerrain()) {
       map.setTerrain(enable ? { source:'world-elevation', exaggeration:1 } : null);
@@ -274,7 +316,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     if (close === closeView) return;
     closeView = close;
     avatar?.show(close && !!avatarFix);
-    if (!in3D) return;
+    if (!in3D || picking) return;
     const pitch = close ? 55 : 0;
     if (Math.abs(map.getPitch() - pitch) <= 1) return;
     map.easeTo({ pitch, duration: reduced() ? 0 : 280 });
@@ -343,6 +385,10 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   });
   map.on('error', e => {
     if (gone || contextLost) return;
+    if (e.sourceId === 'stair-satellite') {
+      if (satellite) { satellite=false; drawSatellite(); pinError?.(); }
+      return;
+    }
     if (e.sourceId === 'world-elevation') { terrainFailed = true; updateTerrain(); return; }
     if (e.sourceId === 'buildings' && navigator.onLine) {
       if (map.getLayer('world-vector-ground')) showRasterFallback();
@@ -393,6 +439,8 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     }, 'cluster');
     updateGrid();
     if (questRoute) drawLoop(questRoute);
+    if (scouts.length) drawScouts();
+    drawSatellite();
     if (recoveryAvatar && active) {
       const {fix,path}=recoveryAvatar;
       showAvatar(fix.lng,fix.lat,path,fix);
@@ -403,6 +451,11 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   });
   map.on('click', e => {
     if (!ready || gone) return;
+    if (picking) return pinAt?.(e.lngLat.wrap());
+    if (map.getLayer('world-scout-pins')) {
+      const feature = map.queryRenderedFeatures(e.point,{layers:['world-scout-pins']})[0];
+      if (feature) return selectScout?.(scouts.find(row => row.id === feature.properties.id));
+    }
     const hits=stopLayer?.hitTest(e.point) || [];
     if (hits.length) {
       const hitIds=new Set(hits);
@@ -417,7 +470,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     updateGrid();
   });
   map.on('click','cluster', async e => {
-    if (stopLayer?.hitTest(e.point).length) return;
+    if (picking || stopLayer?.hitTest(e.point).length) return;
     const feature = e.features[0];
     try {
       const zoom = await map.getSource('stairs').getClusterExpansionZoom(feature.properties.cluster_id);
@@ -431,6 +484,11 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
   }
   return {
     map, refresh,visit,inMalaysia,
+    get ready() { return ready; },
+    setWeather(value) { weather=value; atmosphere.update(); },
+    showScouts(value) { scouts=value; if (ready && (value.length || map.getSource('scouts'))) drawScouts(); },
+    pinMode,
+    setSatellite(on) { satellite=picking && on; drawSatellite(); },
     loop:(km,signal)=>walkingLoop(avatarFix,km,map,signal),
     showLoop(route) {
       questRoute=route;
@@ -465,7 +523,7 @@ export function createWorld({ container, browse, select, basemap, gridStatus, ex
     setActive(on) {
       if (active===on || gone) return;
       active=on;
-      stopLayer?.pause(!active || contextLost);
+      stopLayer?.pause(picking || !active || contextLost);
       if (!on) {
         clearTimeout(contourTimer);
         contourTimer=null;

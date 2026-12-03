@@ -362,6 +362,13 @@ function weather(){const L=typeof HWLive!=='undefined'?HWLive:null;if(!L)return'
   return '<div class="cmpwx"><b>'+ico('cloud')+' Weather and haze, live</b><p>'+(w?Math.round(w.temperature_2m)+' °C · '+esc(L.WMO[w.weather_code]||'Weather'):'')+(w&&a?' · ':'')
     +(bd?'Haze '+esc(bd.k.toLowerCase())+' (PM2.5 '+Math.round(a.pm2_5)+' µg/m³)':'')+'</p>'+note+'</div>'}
 let worldView=false;
+HWEvents.on('app:ready',()=>{
+  const target=HWWorldStairs.readLink();
+  if (!target || why()) return;
+  HWWorldStairs.setLink(target);
+  worldView=true;
+  go('campus');
+});
 function page(){
   if(worldView){Promise.resolve().then(()=>{HWWorldStairs.mount(loadModule,keep);mount3d()});return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
   Promise.resolve().then(()=>{mount();mount3d()});

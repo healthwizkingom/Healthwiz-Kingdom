@@ -54,6 +54,8 @@ $$;
 set local role authenticated;
 select public.hw_world_stairs_submit('3094667c-ed64-42fc-b676-622e29e29b70','Park stairs','',25,101.1234,3.1234,'MODERATE',30,'/9j/2Q==');
 select public.hw_world_stairs_submit('3094667c-ed64-42fc-b676-622e29e29b70','Park stairs','',25,101.1234,3.1234,'MODERATE',30,'/9j/2Q==');
+select public.hw_stairs_tag('3094667c-ed64-42fc-b676-622e29e29b70','verified');
+select public.hw_stairs_tag('3094667c-ed64-42fc-b676-622e29e29b70','wet');
 set local role anon;
 do $$
 begin
@@ -66,6 +68,15 @@ begin
   end if;
   if public.hw_stairs_photo('3094667c-ed64-42fc-b676-622e29e29b70') <> '/9j/2Q==' then
     raise exception 'Published photo did not round-trip';
+  end if;
+  if public.hw_stairs_tags('3094667c-ed64-42fc-b676-622e29e29b70') <> array['wet']::text[] then
+    raise exception 'The public condition should reflect the latest tag from each reporter';
+  end if;
+  if not exists(select from public.hw_stairs_point('3094667c-ed64-42fc-b676-622e29e29b70') where steps=25 and angle=30 and has_photo) then
+    raise exception 'A shared link should resolve a published stair without viewport search';
+  end if;
+  if has_table_privilege('hw_private.stair_conditions','select') or has_function_privilege('public.hw_stairs_tag(uuid,text)','execute') then
+    raise exception 'An anonymous visitor can read raw reports or submit a tag';
   end if;
 end $$;
 rollback;

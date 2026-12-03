@@ -301,7 +301,7 @@ function workout(){const P=PACES[S.pb.pace],q=stair(),run=!!S.pb.on,ds=durW();
   let cl=climber().replace(/<small>[\s\S]*<\/small>$/,'');
   return '<div class="card stcard"><h2>PACE & BREATHE</h2>'
     +'<div id="wk-loc" tabindex="-1">'+picker()+'</div>'
-    +'<p>Choose your pace</p><div class="row">'+PACES.map((p,i)=>btn('pace',p[1],'chip'+(S.pb.pace===i?' on':''),' data-i="'+i+'"')).join('')+'</div>PACE'+bar(P[4],'var(--grn)')
+    +HWVoiceCoach.control()+'<p>Choose your pace</p><div class="row">'+PACES.map((p,i)=>btn('pace',p[1],'chip'+(S.pb.pace===i?' on':''),' data-i="'+i+'"')).join('')+'</div>PACE'+bar(P[4],'var(--grn)')
     +cl+'<small>'+(q?esc(q.name)+(q.shared?': ':' ('+CATN[q.cat]+'): '):'')+'your hero takes one step per breath count at the '+P[1]+' pace.</small>'
     +'<div id="bz" style="text-align:center">'+(run?bz():'<p class="mut">Press start for the rhythm guide. It also times your workout.</p>')+'</div>'
     +'<div class="sttimer"><small>WORKOUT TIME</small><b class="num" id="wk-time" role="timer">'+clock(secsW())+'</b></div>'
@@ -429,14 +429,23 @@ if(hasHR)HWHR.on(v=>{if(!W.since||v>220)return;const c=W.cl||(W.cl={lo:v,hi:v,su
 CH.stloc=v=>{const i=STAIRS.findIndex(s=>s.id===v);if(i<0){pick=null;return}pick=v;S.loc=i;S.cat=STAIRS[i].cat;render()};
 
 /* ---------- workout timer: the Pace & Breathe rhythm guide is the clock ---------- */
-let TT=0;
+let TT=0, workoutHalf=false;
 function tick(){clearInterval(TT);TT=0;if(!W.since)return;TT=setInterval(()=>{if(!W.since||S.v!=='campus'||!$id('wk-time')){clearInterval(TT);TT=0;return}
+  if (!workoutHalf && W.durSet && +W.dur>0 && secsW()>=+W.dur*30) {
+    workoutHalf=true; HWVoiceCoach.say('halfway');
+  }
   const t=$id('wk-time');if(t)t.textContent=clock(secsW());
   if(!W.durSet){const d=$id('wk-d'),m=durW();if(d&&document.activeElement!==d&&m!=null&&d.value!==String(m)){d.value=m;const n=$id('wk-dn');if(n)n.textContent='From the Pace & Breathe timer.';liveKcal()}}},1000)}
 function pause(){if(W.since){W.ms+=Date.now()-W.since;W.since=null;keepW()}clearInterval(TT);TT=0}
 {const s0=acts.pstart,p0=acts.pstop;
-  acts.pstart=(...a)=>{if(!W.since)W.since=Date.now();keepW();s0(...a);tick()};
-  acts.pstop=(...a)=>{pause();p0(...a)}}
+  acts.pstart=(...a)=>{
+    if(!W.since) {
+      if (!W.ms) {workoutHalf=false;HWVoiceCoach.say('climbStart');}
+      W.since=Date.now();
+    }
+    keepW();s0(...a);tick()
+  };
+  acts.pstop=(...a)=>{if(W.since)HWVoiceCoach.say('climbEnd');pause();p0(...a)}}
 
 /* ---------- saving: both ways of logging feed the same entries ---------- */
 const need=sel=>{const q=stair();if(!q){toast('Pick a staircase on the map first (or check in by GPS)');const l=document.querySelector(sel);if(l){l.scrollIntoView({block:'center'});if(l.focus)l.focus({preventScroll:true})}}return q};
