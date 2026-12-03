@@ -11,7 +11,7 @@
 
    Keep PRECACHE in sync with index.html and assets/: tests/20-pwa.test.mjs fails when a file is missing. */
 // Refresh the installed shell and the lazily loaded Observatory for the World scenery update.
-const CACHE = 'hwk-shell-v6-malaysia-map-scout', WAIT = 4000;
+const CACHE = 'hwk-shell-v6-malaysia-map-mobile', WAIT = 4000;
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest',
   'js/hw-01-menu-data.js', 'js/v6-schema.js', 'js/hw-02-core.js', 'js/hw-03-part.js', 'js/hw-04-part.js',

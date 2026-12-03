@@ -208,7 +208,7 @@ acts.gvstart=async()=>{
   else if(typeof DeviceMotionEvent.requestPermission==='function'){
     try{G.sensor=(await DeviceMotionEvent.requestPermission())==='granted'?'on':'denied'}catch(e){G.sensor='denied'}}
   else G.sensor='on';
-  const steps=stairOf(G.sid)?.steps;
+  const staircase=stairOf(G.sid), steps=staircase && staircase.steps;
   coachTarget=Array.isArray(steps)?steps.reduce((sum,n)=>sum+n,0):0; coachHalf=false;
   G.busy=0;G.ph='running';G.acc=0;G.since=Date.now();attach();ticker(1);
   if(G.sensor==='on'){chk=setTimeout(()=>{if(G.ph==='running'&&!G.got){G.sensor='none';detach();live()}},4000)}

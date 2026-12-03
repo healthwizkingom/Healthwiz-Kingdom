@@ -294,6 +294,7 @@ const HWWorldStairs = (() => {
 
   const kmku = {lat:5.3505,lng:100.5385};
   const conditionNames = {verified:'Verified', wet:'Wet / Slippery', closed:'Closed'};
+  const knownCondition = tag => Object.prototype.hasOwnProperty.call(conditionNames,tag);
   const conditionDays = {verified:180, wet:1, closed:7};
   let fix, lastPlace, placeQuery='', placeRows=[], placeSerial=0, placeMessage='';
   let forecast, weatherKey='', weatherAt=0, weatherSerial=0, weatherTimer;
@@ -307,12 +308,12 @@ const HWWorldStairs = (() => {
   function localCondition(id) {
     try {
       const row = JSON.parse(localStorage.getItem(localKey(id)));
-      return row && Object.hasOwn(conditionNames,row.tag) && Date.now()-row.at < conditionDays[row.tag]*864e5 ? row : null;
+      return row && knownCondition(row.tag) && Date.now()-row.at < conditionDays[row.tag]*864e5 ? row : null;
     } catch { return null; }
   }
   function conditionText(row) {
     const local = localCondition(row.id);
-    return [...new Set([...conditionRows,local?.tag])].filter(tag=>Object.hasOwn(conditionNames,tag))
+    return [...new Set([...conditionRows,local?.tag])].filter(tag=>knownCondition(tag))
       .map(tag=>conditionNames[tag]+(local?.tag===tag && !conditionRows.includes(tag)?' (this device)':' (community)')).join(' · ');
   }
   function paintCondition() {
@@ -343,7 +344,7 @@ const HWWorldStairs = (() => {
       if (await sendCondition(row.id) && selected===row) conditionMessage='Shared with the community.';
       const tags=await rpc('tags',{stop:row.id},false);
       if (generation!==pickGeneration || selected!==row) return;
-      conditionRows=Array.isArray(tags)?tags.filter(tag=>Object.hasOwn(conditionNames,tag)):[];
+      conditionRows=Array.isArray(tags)?tags.filter(tag=>knownCondition(tag)):[];
       paintCondition();
     } catch { if (selected===row) paintCondition(); }
   }
@@ -673,7 +674,7 @@ const HWWorldStairs = (() => {
     const panel=el('submit-panel');
     if (panel) panel.ontoggle=()=>{ if (!panel.open && pinning) setPinning(false); };
     form('condition-form',async v=>{
-      if (!selected || selected.campus || !Object.hasOwn(conditionNames,v.tag)) return;
+      if (!selected || selected.campus || !knownCondition(v.tag)) return;
       const row=selected;
       try {
         localStorage.setItem(localKey(row.id),JSON.stringify({tag:v.tag,at:Date.now(),owner:HWCloud.who() || null}));

@@ -55,25 +55,26 @@ const HWMalaysiaData = (() => {
     const forecast = cached('weather:' + query, 20 * minute, async () => {
       const d = await json('https://api.open-meteo.com/v1/forecast?' + query +
         '&current=temperature_2m,precipitation,weather_code&hourly=uv_index&forecast_days=1');
-      if (!Number.isFinite(d.current?.temperature_2m)) throw Error('Weather unavailable');
+      if (!Number.isFinite(d.current && d.current.temperature_2m)) throw Error('Weather unavailable');
       const hour = d.current.time.slice(0, 13) + ':00';
-      return { ...d.current, uv: d.hourly?.uv_index?.[d.hourly.time.indexOf(hour)] ?? null };
+      const uv = d.hourly && d.hourly.uv_index && d.hourly.uv_index[d.hourly.time.indexOf(hour)];
+      return { ...d.current, uv:Number.isFinite(uv) ? uv : null };
     }, 60 * minute);
     const air = cached('air:' + query, 20 * minute, async () => {
       const d = await json('https://air-quality-api.open-meteo.com/v1/air-quality?' + query + '&current=us_aqi,pm2_5');
-      if (!Number.isFinite(d.current?.us_aqi)) throw Error('Air quality unavailable');
+      if (!Number.isFinite(d.current && d.current.us_aqi)) throw Error('Air quality unavailable');
       return d.current;
     }, 60 * minute);
     const warnings = cached('met', 15 * minute, async () => {
       const rows = await json('https://api.data.gov.my/weather/warning?limit=50');
       return rows.filter(r => /thunderstorm|heavy.rain|continuous.rain|ribut petir|hujan berterusan|hujan lebat/i.test(
-        [r.warning_issue?.title_en, r.warning_issue?.title_bm, r.heading_en].join(' ')
-      ) && !/rough seas|laut bergelora/i.test(r.warning_issue?.title_en + ' ' + r.warning_issue?.title_bm));
+        [(r.warning_issue || {}).title_en, (r.warning_issue || {}).title_bm, r.heading_en].join(' ')
+      ) && !/rough seas|laut bergelora/i.test((r.warning_issue || {}).title_en + ' ' + (r.warning_issue || {}).title_bm));
     });
     const values = await Promise.all([forecast.catch(() => null), air.catch(() => null), warnings.catch(() => null)]);
     const now = Date.now();
     const metTime = value => typeof value === 'string' ? Date.parse(value + (/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? '' : '+08:00')) : NaN;
-    return { wx: values[0], air: values[1], warnings: values[2]?.filter(r => metTime(r.valid_from) <= now && now <= metTime(r.valid_to)) };
+    return { wx: values[0], air: values[1], warnings: values[2] && values[2].filter(r => metTime(r.valid_from) <= now && now <= metTime(r.valid_to)) };
   }
 
   async function elevation(lat, lng) {
@@ -83,7 +84,7 @@ const HWMalaysiaData = (() => {
     const query = params({ latitude: ys.map(n => n.toFixed(5)).join(','), longitude: xs.map(n => n.toFixed(5)).join(',') });
     return cached('elevation:' + query, 60 * minute, async () => {
       const { elevation: h } = await json('https://api.open-meteo.com/v1/elevation?' + query);
-      if (h?.length !== 5 || !h.every(Number.isFinite)) throw Error('Elevation unavailable');
+      if (!h || h.length !== 5 || !h.every(Number.isFinite)) throw Error('Elevation unavailable');
       return { metres: Math.round(h[0]), degrees: Math.round(Math.atan(Math.hypot(h[2] - h[1], h[4] - h[3]) / 60) * 180 / Math.PI) };
     });
   }
@@ -105,9 +106,9 @@ const HWMalaysiaData = (() => {
       };
       const data = await load(endpoints[0]).catch(() => load(endpoints[1]));
       return data.elements.flatMap(way => {
-        const tags = way.tags || {}, geometry = way.geometry;
+        const tags = way.tags || {}, geometry = Array.isArray(way.geometry) ? way.geometry : [];
         const incline = String(tags.incline || '');
-        const first = /^\s*(?:-|down)/i.test(incline) ? geometry?.at(-1) : geometry?.[0];
+        const first = /^\s*(?:-|down)/i.test(incline) ? geometry[geometry.length-1] : geometry[0];
         if (!first || !Number.isFinite(first.lat) || !Number.isFinite(first.lon)) return [];
         const n = Number(tags.step_count);
         const slope = incline.match(/^([+-]?\d+(?:\.\d+)?)\s*([%°])$/);
