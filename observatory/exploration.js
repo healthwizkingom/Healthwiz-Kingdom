@@ -89,11 +89,22 @@ function decodeShape(shape) {
   }
   return line;
 }
+function checkRouteAbort(signal) {
+  if (signal?.aborted) throw new DOMException('Route request cancelled', 'AbortError');
+}
 async function routeJSON(url, signal, timeout) {
-  const deadline = AbortSignal.timeout(timeout);
-  const response = await fetch(url, {signal:signal ? AbortSignal.any([signal,deadline]) : deadline});
-  if (!response.ok) throw Error('Walking directions are unavailable. Try again later.');
-  return response.json();
+  checkRouteAbort(signal);
+  const request = new AbortController(), abort = () => request.abort();
+  const timer = setTimeout(abort,timeout);
+  signal?.addEventListener('abort',abort,{once:true});
+  try {
+    const response = await fetch(url,{signal:request.signal});
+    if (!response.ok) throw Error('Walking directions are unavailable. Try again later.');
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
+  }
 }
 async function valhalla(waypoints, signal) {
   const query = {costing:'pedestrian', units:'kilometers', locations:waypoints.map(([lon,lat]) =>
@@ -142,13 +153,13 @@ export async function walkingLoop(fix,km,map,signal) {
     if (attempt) await new Promise(resolve=>setTimeout(resolve,1100));
     if (attempt===3 && !preferValhalla) break;
     if (attempt===3) preferValhalla=false;
-    signal?.throwIfAborted();
+    checkRouteAbort(signal);
     const angle=bearing+attempt*Math.PI/2;
     const waypoints=[start,...[angle,angle+Math.PI/3].map(a=>[start[0]+radius*Math.cos(a)/(111320*Math.cos(start[1]*Math.PI/180)), start[1]+radius*Math.sin(a)/111320]),start];
     let route;
     if (preferValhalla) {
       try { route=await valhalla(waypoints,signal); }
-      catch { signal?.throwIfAborted(); preferValhalla=false; }
+      catch { checkRouteAbort(signal); preferValhalla=false; }
     }
     route ||= await osrm(waypoints,signal);
     const {line,distance,turns} = route || {};

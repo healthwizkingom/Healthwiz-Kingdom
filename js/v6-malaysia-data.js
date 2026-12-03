@@ -4,10 +4,14 @@ const HWMalaysiaData = (() => {
   const minute = 60000;
   let lastScout = 0;
 
-  async function json(url, signal = AbortSignal.timeout(8000), options = {}) {
-    const response = await fetch(url, { ...options, signal });
-    if (!response.ok) throw Error('Service unavailable');
-    return response.json();
+  async function json(url, timeout = 8000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch(url, { signal:controller.signal });
+      if (!response.ok) throw Error('Service unavailable');
+      return await response.json();
+    } finally { clearTimeout(timer); }
   }
 
   function cached(key, ttl, load, staleFor = 0) {
@@ -92,8 +96,8 @@ const HWMalaysiaData = (() => {
       const query = '[out:json][timeout:8];way["highway"="steps"]' +
         '["access"!="private"]["access"!="no"](around:500,' + area.latitude + ',' + area.longitude + ');out geom 80;';
       const suffix = '/api/interpreter?' + params({data:query});
-      const data = await json('https://overpass-api.de'+suffix,AbortSignal.timeout(9500)).catch(() =>
-        json('https://overpass.private.coffee'+suffix,AbortSignal.timeout(9500)));
+      const data = await json('https://overpass-api.de'+suffix,9500).catch(() =>
+        json('https://overpass.private.coffee'+suffix,9500));
       return data.elements.flatMap(way => {
         const tags = way.tags || {}, geometry = way.geometry;
         const incline = String(tags.incline || '');
