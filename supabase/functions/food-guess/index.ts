@@ -153,10 +153,10 @@ export function sources(c: any) {
   return { sources: list, suggest };
 }
 
-async function call(food: string, search: boolean) {
+async function call(food: string, search: boolean, ms: number) {
   const body = JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, contents: [{ role: 'user', parts: [{ text: 'The player ate: ' + food }] }],
     ...(search ? { tools: [{ google_search: {} }] } : {}), generationConfig: GENERATION });
-  return await timed(GEMINI, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY }, body }, 40000).catch(() => null);
+  return await timed(GEMINI, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY }, body }, ms).catch(() => null);
 }
 /** Gemini's own short reason for a failed call (never the player's words or the key). */
 async function whyOf(r: Response) {
@@ -165,11 +165,27 @@ async function whyOf(r: Response) {
   try { const e = JSON.parse(t).error || {}; why = String(e.status || '') + ' ' + String(e.message || ''); } catch { why = ''; }
   return { t, why: (KEY ? why.split(KEY).join('') : why).replace(/\s+/g, ' ').trim().slice(0, 200) };
 }
+// Per-worker cool-down. A successful unsourced fallback must not be presented as web evidence.
+let nextSearch=0;
 async function gemini(b: { food: string }) {
-  let search = true, r = await call(b.food, true), first = '';
+  const started=Date.now();
+  let search=started>=nextSearch, first='';
+  const send=()=>call(b.food,search,Math.max(1000,38000-(Date.now()-started)));
+  let r=await send();
+  if(r?.status===503 && Date.now()-started<29000){
+    await r.body?.cancel().catch(()=>{});
+    await new Promise(resolve=>setTimeout(resolve,800));
+    r=await send();
+  }
+  if(r?.status===503)return {error:'busy',status:503};
   // A model or key that cannot use the search tool (400 not supported, or 429 with no quota for it): ask again without it,
   // and say so on the card ("from its own knowledge"); the reason is logged.
-  if (r && (r.status === 400 || r.status === 429)) { first = r.status + ' ' + (await whyOf(r)).why; search = false; r = await call(b.food, false); }
+  if (search && r && (r.status === 400 || r.status === 429) && Date.now()-started<32000) {
+    first=String(r.status);search=false;
+    r=await send();
+    if(r?.ok)nextSearch=Date.now()+5*60_000;
+    if(r?.status===503)return {error:'busy',status:503};
+  }
   if (!r) return { error: 'ai', why: first };
   if (r.status === 429) return { error: 'busy', status: 429, why: (await whyOf(r)).why, first };
   if (!r.ok) {
@@ -183,7 +199,14 @@ async function gemini(b: { food: string }) {
   if (!s) return { error: 'ai', why: 'shape' };
   if ('unknown' in s) return { out: s };
   const w = sources(c), res: any = { ...s, ...w, searched: search };
-  if (search && !w.sources.length) res.confidence = 'low';                         // a "search" that found no pages is not a sourced answer
+  if (!search || !w.sources.length) {
+    res.searched=false;
+    for (const part of res.items) {
+      part.src=part.nsrc=part.nm='';
+      part.na=part.k=part.mg=part.trp=part.caf=null;
+    }
+  }
+  if (!res.searched) res.confidence = 'low';                         // a "search" that found no pages is not a sourced answer
   return { out: { result: res }, search, first };
 }
 
@@ -204,3 +227,4 @@ Deno.serve(async req => {
   if (g.out) return json(200, g.out);
   return json(g.error === 'busy' || g.error === 'nokey' ? 503 : 502, { error: g.error });
 });
+
