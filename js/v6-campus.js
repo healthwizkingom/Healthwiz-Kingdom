@@ -217,8 +217,8 @@ const hay=s=>{const f=facts(s);return(s.id+' '+s.name+' '+s.appFloorLabel+' '+(f
 const byEase=(a,b)=>(CK[a.appCategory]||9)-(CK[b.appCategory]||9)||(a.estimatedAngle-b.estimatedAngle)||a.id.localeCompare(b.id);
 function shown(){const fn=FL[V.f][1],q=V.q.trim().toLowerCase();return R().filter(fn).filter(s=>!q||q.split(/\s+/).every(w=>hay(s).indexOf(w)>=0)).sort(byEase)}
 const dot=s=>placed(s)?'<span class="cmpdot c'+CK[s.appCategory]+'" aria-hidden="true">'+CK[s.appCategory]+'</span>':'<span class="cmpdot nol" aria-hidden="true">?</span>';
-function items(L){return L.length?L.map(s=>'<li><button type="button" class="g cmpitem" data-a="cmppick" data-id="'+s.id+'"'+(V.sid===s.id?' aria-current="true"':'')+'>'+dot(s)
-    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b><span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
+function items(L){const visits=HWCampusStairs.visits();return L.length?L.map(s=>'<li><button type="button" class="g cmpitem" data-a="cmppick" data-id="'+s.id+'"'+(V.sid===s.id?' aria-current="true"':'')+'>'+dot(s)
+    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b>'+HWCampusStairs.badge(visits.get(s.id))+'<span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
     +(!placed(s)?'<span>Not on the map</span>':'')+'</span></button></li>').join('')
   :'<li class="mut">No staircase matches. Try another word or filter.</li>'}
 const countTxt=L=>L.length===R().length?R().length+' staircases':'Showing '+L.length+' of '+R().length;
@@ -263,7 +263,7 @@ function details(s,tab){if(tab==='workout')return '<p class="cmpeye">'+s.id+' ·
   if(s.notes)q+='<p class="cmpnotes">'+esc(s.notes)+'</p>';
   const mine='<p class="cmpmine">'+(a.sessions?'You saved '+a.sessions+' stair session'+(a.sessions>1?'s':'')+' here (last '+esc(a.last)+')':'No stair sessions saved here yet')+(a.firstCheckIn?' · first GPS check-in '+esc(a.firstCheckIn):'')+'</p>';
   return '<p class="cmpeye">'+s.id+' · '+CN[s.appCategory]+'</p><h3 class="cmph" tabindex="-1">'+esc(s.name)+'</h3>'
-    +preview(s)+logBox(s,tab)+mine+(typeof HWAstral!=='undefined'?HWAstral.panel(s):'')+(placed(s)&&M.st==='ready'?'<div class="row cmpact"><button type="button" class="g" data-a="cmpshow">SHOW ON MAP</button></div>':'')
+    +HWCampusStairs.record(s.id)+preview(s)+logBox(s,tab)+mine+(typeof HWAstral!=='undefined'?HWAstral.panel(s):'')+(placed(s)&&M.st==='ready'?'<div class="row cmpact"><button type="button" class="g" data-a="cmpshow">SHOW ON MAP</button></div>':'')
     +grp('map','Location',loc)+grp('stairs','Staircase profile',pro)+grp('scroll','Data quality',q)
     +'<div class="row cmpact"><button type="button" class="g cmpback" data-a="cmptab" data-t="list">ALL STAIRCASES</button></div>'}
 function chooser(g){return '<button type="button" class="cmpback" data-a="cmptab" data-t="list">‹ All staircases</button><p class="cmpeye">Shared point</p><h3 class="cmph" tabindex="-1">'+g.items.length+' staircases at one stored point</h3>'
@@ -372,8 +372,9 @@ HWEvents.on('app:ready',()=>{
 function page(){
   if(worldView){Promise.resolve().then(()=>{HWWorldStairs.mount(loadModule,keep);mount3d()});return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
   Promise.resolve().then(()=>{mount();mount3d()});
-  return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'"><p>The campus staircases on one map. Tap a marker, or search on the map, to pick a staircase: its Details are where you log a climb or a workout, see how its data was gathered, and your own climbs there.</p>'
-    +(!why()?'<div class="row"><button type="button" class="g" data-a="cmpworld">Explore world stairs</button></div>':'')
+  return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'">'
+    +(!why()?HWCampusStairs.nav(false):'')
+    +'<p class="mut cmpsmall">Pick a staircase to log a climb or workout. Open the heart menu to search.</p>'
     +(st.s.perf==='performance'?'<p class="mut">Performance mode uses simpler buildings, trees and hearts. Change Visual Quality in Settings to restore the full scenery.</p>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
