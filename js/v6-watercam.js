@@ -19,7 +19,7 @@ const logMl=c=>{const m=+c.ml,t=c.take==null?1:+c.take;return Number.isFinite(m)
 const signed=()=>typeof HWCloud!=='undefined'&&!!HWCloud.who();
 const supported=()=>!!(navigator.mediaDevices&&typeof navigator.mediaDevices.getUserMedia==='function')&&(typeof isSecureContext==='undefined'||isSecureContext);
 const total=()=>Z.list.reduce((a,c)=>a+(c.on?logMl(c):0),0);
-const ERR={signin:'Sign in so Luke can look at your photo. You can still add water by hand above.',offline:'You are offline, so Luke cannot look at the photo. You can still add water by hand above.',
+const ERR={age:'AI scans are for adults (18+). Add water by hand above.',signin:'Sign in so Luke can look at your photo. You can still add water by hand above.',offline:'You are offline, so Luke cannot look at the photo. You can still add water by hand above.',
   limit:'That is a lot of scanning for one hour! Try again a little later, or add water by hand.',nokey:'Luke\'s photo scan is not set up on the server yet. You can still add water by hand.',
   busy:'The photo scan is busy right now. Try again in a minute, or add water by hand.',ai:'Luke\'s photo scan came back muddled. Try again, or add water by hand.',
   unknown:'Luke could not see a drink in that photo. Try again with the bottle or cup in the middle, or add water by hand.',
@@ -51,7 +51,7 @@ function inner(){
     +Z.list.map(row).join('')+'<p class="wctot" role="status">Total to log: <b id="wc-tot">'+total()+' mL</b></p>'
     +'<div class="row"><button type="button" data-a="wclog" id="wc-log"'+(total()>0?'':' disabled')+'>LOG</button><button type="button" class="g" data-a="wcretake">RETAKE</button><button type="button" class="g" data-a="wcclose">CANCEL</button></div>'+note;
   return h+'<p>Point your camera at your bottles or cups and Luke estimates how much water is in each, then you can log it like a manual entry.</p>'
-    +'<p class="mut">The photo is sent to an AI model to make the estimate and is not stored. It is an estimate, not a measurement. Sign-in needed.</p>'
+    +'<p class="mut">18+ only. Google Gemini may use this photo to improve its services. Keep faces and personal details out of the frame. It is an estimate, not a measurement. Sign-in needed.</p>'
     +'<div class="row"><button type="button" data-a="wcscan">SCAN MY DRINK</button></div>'+note}
 const card=()=>'<div class="pxp pxn wcard" id="wc-card">'+inner()+'</div>';
 function attach(){if(Z.k!=='camera'||!Z.stream)return;const v=$i('wc-video');if(v&&v.srcObject!==Z.stream){v.srcObject=Z.stream;const p=v.play&&v.play();if(p&&p.catch)p.catch(()=>{})}}
@@ -78,7 +78,7 @@ async function shot(){
   stopCam();Z.k='busy';Z.msg='';draw();const g=gen;let r;
   try{r=await HWCloud.api('/functions/v1/water-scan',{method:'POST',body:{image:img,mime:'image/jpeg'},ms:45000})}
   catch(e){if(g!==gen)return;const b=e.body||{};
-    return fail(e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai')}
+    return fail(b.error==='age'?'age':e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai')}
   if(g!==gen)return;
   const L=r&&r.result&&Array.isArray(r.result.containers)?r.result.containers:null;
   if(r&&r.unknown)return fail('unknown');
