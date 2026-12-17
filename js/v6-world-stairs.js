@@ -29,7 +29,25 @@ const HWWorldStairs = (() => {
         try {
           await rpc('submit',v);
           localStorage.removeItem(prefix+v.stop);
-          result('submit-result','Staircase published.');
+          if(owner===HWCloud.who()&&shown){
+            result('submit-result','Published · '+v.label);
+            const node=el('submit-result');
+            if(node){
+              const log=document.createElement('button');
+              log.type='button';log.textContent='Log a climb here';
+              log.onclick=()=>{
+                if(!shown||owner!==HWCloud.who())return;
+                const row=draftRow(v);
+                ++pickGeneration;
+                selected=row;conditionRows=[];conditionMessage='';
+                jump(row.lng,row.lat);
+                openSheet('stairs','full');
+                el('stage')?.scrollIntoView({block:'center'});
+                syncCondition(row);
+              };
+              node.append(document.createElement('br'),log);
+            }
+          }
         } catch (e) {
           if (['net','auth','setup','rate'].includes(e.code) || e.status >= 500) break;
           result('submit-result','Could not publish: '+e.message);
@@ -125,9 +143,10 @@ const HWWorldStairs = (() => {
   const levelNames=['Mild','Moderate','Vigorous'];
   const level=row=>levels.indexOf(row.campus?row.appCategory:row.intensity);
   const keyFor=row=>row.campus?row.id:'shared:'+row.id;
-  let filter='ALL';
+  let filter='ALL', query='';
   function directory(){
-    return '<section class="trail-list" aria-label="Staircase directory"><h3 class="cmplh">'+HWPixel.icon('stairs')+' Staircases</h3>'
+    return '<section class="trail-list" aria-label="Staircase directory"><h3 class="cmplh">'+HWPixel.icon('stairs')+' Stairs in view</h3>'
+      +'<input id="world-find" type="search" aria-label="Search stairs in view" placeholder="Search stairs by name" maxlength="100" value="'+esc(query)+'">'
       +'<div class="cmpfilters" role="group" aria-label="Filter staircase list">'+['ALL',...levels,'UNKNOWN','TODAY'].map((v,i)=>
         '<button class="g cmpf" type="button" data-a="worldfilter" data-level="'+v+'" aria-pressed="'+(filter===v)+'">'+['All',...levelNames,'Unrated','Today'][i]+'</button>').join('')+'</div>'
       +'<p id="world-count" class="cmpcount" aria-live="polite"></p><div id="world-results" role="group" aria-label="Staircases in view"></div></section>';
@@ -139,12 +158,12 @@ const HWWorldStairs = (() => {
   };
   function drawList(visits){
     if(!el('results'))return;
-    const rows=results.filter(r=>!r.summary).map(row=>({
+    const rows=results.filter(r=>!r.summary&&String(r.name).toLowerCase().includes(query.trim().toLowerCase())).map(row=>({
       row,item:visits.get(keyFor(row)),rank:level(row),metres:fix?distance(fix,row):null
     })).filter(x=>filter==='ALL'||(filter==='TODAY'?x.item?.today:(levels[x.rank]||'UNKNOWN')===filter));
     if(fix)rows.sort((a,b)=>a.metres-b.metres);
     const count=el('count');
-    if(count)count.textContent=rows.length?('Showing '+Math.min(200,rows.length)+' of '+rows.length+(fix?' · Nearest first · Straight-line distance':'')):'No matches. Try All or move the map.';
+    if(count)count.textContent=rows.length?('Showing '+Math.min(200,rows.length)+' of '+rows.length+(fix?' · Nearest first · Straight-line distance':'')):query.trim()||filter!=='ALL'?'No matches. Clear the search or choose All.':'No stairs listed here. Zoom in, move the map or add a public staircase.';
     const list=el('results'),focused=document.activeElement?.dataset?.stop;
     list.replaceChildren(...rows.slice(0,200).map(({row,item,rank,metres})=>{
       const b=document.createElement('button');
@@ -591,6 +610,7 @@ const HWWorldStairs = (() => {
     el('satellite')?.setAttribute('aria-pressed',String(satellite));
   }
   acts.worldpin=()=>{
+    if(!controller?.ready)return result('submit-result','Map unavailable. Enter coordinates or try again when the map loads.');
     setPinning(true);
     if (pinning) el('stage')?.scrollIntoView({block:'center'});
   };
@@ -607,7 +627,8 @@ const HWWorldStairs = (() => {
     pinCoordinates(point);
     setPinning(false);
     el('submit-panel')?.scrollIntoView({block:'start'});
-    el('submit')?.elements.lat.focus({preventScroll:true});
+    result('submit-result','');
+    el('submit')?.elements.name.focus({preventScroll:true});
   }
   acts.worldpincenter=()=>finishPin(controller?.map.getCenter().wrap());
   acts.worldpincancel=()=>{ setPinning(false); el('submit-panel')?.scrollIntoView({block:'start'}); };
@@ -643,11 +664,12 @@ const HWWorldStairs = (() => {
   function claimScout(row) {
     if (!row) return;
     fly(row,17);
-    if (!signed()) return result('scout-status','Sign in from Settings to claim this public staircase.');
+    if (!signed()) return acts.worldadd();
     if (full) setFull(false);
     const panel=el('submit-panel') || submissionPanel, form=panel?.querySelector('form');
     if (!form) return;
     panel.open=true;
+    form.querySelector('details').open=true;
     form.elements.lat.value=row.lat.toFixed(6); form.elements.lng.value=row.lng.toFixed(6);
     form.elements.name.value=row.name.slice(0,100); form.elements.steps.value=row.steps ?? ''; form.elements.angle.value=row.angle ?? '';
     for (const input of form.querySelectorAll('input[type=file]')) input.value='';
@@ -687,6 +709,21 @@ const HWWorldStairs = (() => {
         error.message.startsWith('Wait')?error.message:'OpenStreetMap scouting is temporarily unavailable.';
     } finally { if (button) button.disabled=false; if (generation===scoutSerial) paintScouts(); }
   };
+  function reveal(panel){
+    if(!panel)return;
+    if(panel.tagName==='DETAILS')panel.open=true;
+    panel.scrollIntoView({block:'start'});
+  }
+  acts.worldlist=()=>reveal(el('find')?.closest('section'));
+  acts.worldadd=()=>{
+    if(full)setFull(false);
+    reveal(el('submit-panel')||el('sign'));
+  };
+  acts.worldsignin=()=>HWAccount.open(()=>{
+    if(!shown||!signed())return;
+    redraw();
+    requestAnimationFrame(()=>{if(shown)acts.worldadd()});
+  });
   acts.worldnearby=()=>{
     if (el('map-menu')) el('map-menu').open=false;
     if (full) setFull(false);
@@ -695,6 +732,7 @@ const HWWorldStairs = (() => {
   };
 
   function bind() {
+    el('find').oninput=e=>{query=e.target.value;drawList(HWCampusStairs.visits())};
     const search=el('place');
     if (search) {
       const input=el('place-input');
@@ -743,6 +781,9 @@ const HWWorldStairs = (() => {
     }
     form('submit', async (v, node) => {
       try {
+        v.name=v.name.trim();
+        if(v.name.length<3)return result('submit-result','Enter a staircase name of at least three characters.');
+        if(!signed())return result('submit-result','Sign in again before publishing.');
         if (HWCampus.points().some(p => HWGps.dist(+v.lat,+v.lng,p.lat,p.lng) < 12)) {
           result('submit-result', 'There is already a KMKU stop within 12 metres.');
           return;
@@ -763,6 +804,7 @@ const HWWorldStairs = (() => {
         node.reset();
         result('submit-result','Saved on this device. Waiting to publish.');
         await flush();
+        el('submit-result')?.scrollIntoView({block:'center'});
       } catch (e) { result('submit-result',e.name==='QuotaExceededError'?'Device storage is full. Try a smaller photo.':e.message); }
     });
     form('report', async v => {
@@ -851,7 +893,7 @@ const HWWorldStairs = (() => {
   }
   function worldToolbar() {
     return '<div class="world-toolbar">'
-      + '<div class="world-quick-actions">'+button('worldnearby','Nearby stairs')+button('worldlocate','Use my location')+'</div>'
+      + '<div class="world-quick-actions">'+button('worldlocate','Locate me')+button('worldlist','Stair list')+button('worldnearby','Find nearby')+'<button type="button" data-a="worldadd">+ Add stairs</button></div>'
       + '<div class="world-view-actions" role="group" aria-label="Map view">'
       + '<button type="button" class="cmpsb world-overview" data-a="worldoverview">'+mapIcon('globe')+'World overview</button>'
       + '<div class="cmpmodes world-modes">'+viewButton('world3d','3D view',view3D)+viewButton('world2d','2D view',!view3D)+'</div></div></div>';
@@ -902,20 +944,21 @@ const HWWorldStairs = (() => {
     return '<div class="card cmpcard world-stairs">'+HWCampusStairs.nav(true)+worldToolbar()
       + '<div class="world-info"><form id="world-place" role="search"><input id="world-place-input" aria-label="Find a Malaysian place" placeholder="Find a Malaysian place" type="search" required minlength="2" maxlength="100" value="'+esc(placeQuery)+'"><button type="submit">Search</button></form><details class="world-weather"><summary id="world-weather-pill">Map weather</summary><div id="world-weather" class="world-weather-data"></div></details></div>'
       + '<div id="world-place-results" class="world-place-results" role="group" aria-label="Place search results"></div>'+status('place-message')
-      + '<p class="mut cmpsmall">Zoom in to find stairs. Tap a heart to log a climb.</p>'
-      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+'<div id="world-pin-controls" hidden><span class="world-crosshair" aria-hidden="true"></span><div class="world-pin-tools">'+button('worldpincenter','Use crosshair')+'<button type="button" class="g" data-a="worldsatellite" id="world-satellite" aria-pressed="false">Satellite view</button>'+button('worldpincancel','Cancel')+status('pin-status')+'</div></div>'+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
+      + '<p class="mut cmpsmall">Tap a heart or pick from Stair list to log a climb. Missing a public staircase? Choose + Add stairs.</p>'
+      + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+'<div id="world-pin-controls" hidden><span class="world-crosshair" aria-hidden="true"></span><div class="world-pin-tools">'+button('worldpincenter','Confirm pin')+'<button type="button" class="g" data-a="worldsatellite" id="world-satellite" aria-pressed="false">Satellite view</button>'+button('worldpincancel','Cancel')+status('pin-status')+'</div></div>'+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
+      + status('location')+status('tiles')+status('status')
       + directory()
       + '<p id="world-explored">'+esc(progress)+'</p>'
       + '<details><summary>Walking and jogging quests</summary><p>Use your location to explore. Visited cells are saved with your progress. Generating a loop sends the start and nearby waypoints to the public OSM walking router.</p><form id="world-quest"><label>Target distance<select name="km"><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option></select></label><button type="submit">Generate loop</button></form><p id="world-quest-result" role="status">'+esc(routeMessage)+'</p><button id="world-track" '+(route?'':'hidden')+' data-a="worldtrack">Track this loop</button>'+HWVoiceCoach.control()+'</details>'
-      + status('location')+status('tiles')+status('status')+'<p id="world-link" role="status">'+esc(linkMessage)+'</p>'
-      + '<details id="world-nearby"><summary>Nearby Stair &amp; Wellness Check-In</summary><p>Scout public stairs around your current location or the map centre. This sends that search area to an OpenStreetMap service.</p>'+button('worldlocate','Use my location')+'<button type="button" class="g" id="world-scout-button" data-a="worldscout">Scout nearby OSM stairs</button>'+status('scout-status')+'<div class="world-place-results" id="world-scouts"></div></details>'
+      + '<p id="world-link" role="status">'+esc(linkMessage)+'</p>'
+      + '<details id="world-nearby"><summary>Find nearby stairs</summary><p>Check Stair list for existing pins. To find unmapped stairs, search within 500 m of your location or the map centre. This sends that search area to an OpenStreetMap service.</p>'+button('worldlocate','Use my location')+'<button type="button" class="g" id="world-scout-button" data-a="worldscout">Search OpenStreetMap</button>'+status('scout-status')+'<div class="world-place-results" id="world-scouts"></div></details>'
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
-      + (signed() ? '<details id="world-submit-panel"><summary>Add a new stair</summary><p>Choose a public staircase. Pan to the bottom of the stairs and use the map centre, or adjust the coordinates below. The position, notes and photo become public when published.</p>'
-        + '<form id="world-submit">'+button('worldpin','Pick entrance on map')+button('worldcenter','Use map centre')+coords()+button('worldelevation','Check terrain elevation')+status('elevation')
-        + '<label>Name<input name="name" required minlength="3" maxlength="100"></label><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
+      + (signed() ? '<details id="world-submit-panel"><summary>Add public stairs</summary><p>Only add stairs open to everyone. The location, name, notes and photo will be public. Avoid homes and private entrances.</p><h3>1 · Mark the entrance</h3><p>Move the map until the crosshair is at the bottom of the stairs. Confirm the pin or enter coordinates.</p>'
+        + '<form id="world-submit">'+button('worldpin','Choose on map')+button('worldcenter','Use map centre')+coords()+button('worldelevation','Check terrain elevation')+status('elevation')
+        + '<h3>2 · Name the stairs</h3><label>Staircase name<input placeholder="e.g. North park entrance" name="name" required minlength="3" maxlength="100"></label><details><summary>Optional details and photo</summary><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
         + '<label>Inclination angle (°, optional)<input name="angle" type="number" step="any" min="0.01" max="89.99"></label><details><summary aria-label="How to measure stair angle and count steps">?</summary><strong>Quick 5-step average</strong><ol><li>Measure vertical rise and horizontal run across five typical steps.</li><li>Divide both by five. Angle in degrees = atan(average rise / average run) × 180 / π. Or lay a phone level along a straightedge across the step nosings.</li></ol><strong>Full staircase count</strong><ol><li>Count every step from bottom to top.</li><li>Multiply the count by one step’s rise, or measure floor-to-floor height. Measure the total horizontal run along the flights.</li><li>Angle in degrees = atan(total rise / total run) × 180 / π. Use the same units for both lengths.</li></ol></details>'
-        + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><fieldset><legend>Photo of the staircase (optional)</legend><p>The photo will appear on the public heart. Choose a photo without people or personal details.</p><label>Take a photo<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Choose a photo<input type="file" name="picture" accept="image/*"></label></fieldset><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label><button type="submit">Publish staircase</button></form>'
-        + status('submit-result')+button('worldmine','Check my submissions')+status('mine')+'</details>' : '<p>Sign in from Settings to submit a staircase.</p>')+'</div>';
+        + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><fieldset><legend>Photo of the staircase (optional)</legend><p>The photo will appear on the public heart. Choose a photo without people or personal details.</p><label>Take a photo<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Choose a photo<input type="file" name="picture" accept="image/*"></label></fieldset><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label></details><h3>3 · Check before sharing</h3><p>Publishing adds a public pin. Log your climb separately.</p><button type="submit">Publish staircase</button></form>'
+        + status('submit-result')+button('worldmine','Check my submissions')+status('mine')+'</details>' : '<details id="world-sign"><summary>Add public stairs</summary><p>Sign in to publish a staircase. Its location, name, photo and notes will be public. You can log a climb at an existing pin without signing in.</p>'+button('worldsignin','Sign in to add stairs')+button('worldlist','Choose existing stairs')+'</details>')+'</div>';
   }
   acts.worldmine = async () => {
     const node = el('mine');
@@ -928,6 +971,7 @@ const HWWorldStairs = (() => {
   acts.worldcenter = () => {
     const c = controller?.map.getCenter().wrap(), f = el('submit');
     if (c && f) {
+      result('elevation','');
       f.elements.lng.value = c.lng.toFixed(6);
       f.elements.lat.value = c.lat.toFixed(6);
     }
@@ -990,7 +1034,7 @@ const HWWorldStairs = (() => {
       document.documentElement.classList.remove('cmp-fs');
     },
     destroy() {
-      filter='ALL';
+      filter='ALL';query='';
     shown=false;
     setPinning(false);
     ++weatherSerial; ++scoutSerial; ++placeSerial;
