@@ -76,7 +76,7 @@ function mount(){fsClass();const slot=$id('cmpmapslot');if(!slot||why())return;
       visited:id=>HWCampusData.activity(id).sessions>0,
       onLandmark:id=>{if(typeof HWCampusMagic!=='undefined')HWCampusMagic.open(id)},found:()=>typeof HWCampusMagic!=='undefined'?HWCampusMagic.foundIds():[],layers:typeof HWCampusMagic!=='undefined'?HWCampusMagic.layers():undefined,onUserMove:()=>{if(meOn()&&ME.follow){ME.follow=false;if(S.v==='campus')keep()}},
       onReady:()=>{if(g!==M.gen)return;M.st='ready';paintMsg();sync();autoMe();if(typeof HWCampusMagic!=='undefined')HWCampusMagic.ready(M.ctl);const b=$id('cmptilt');if(b)b.setAttribute('aria-pressed',String(M.ctl.map.getPitch()>5))},
-      onError:m=>{if(g!==M.gen)return;fail(m)}})).then(c=>{if(g!==M.gen){c.destroy();return}M.ctl=c;if(c.ready){M.st='ready';paintMsg();sync()}})
+      onError:m=>{if(g!==M.gen)return;fail(m)}})).then(c=>{if(g!==M.gen){c.destroy();return}M.ctl=c;if(c.ready){M.st='ready';paintMsg();sync();HWCampusMagic.ready(c)}})
       .catch(e=>{if(g!==M.gen)return;fail('The campus map could not be loaded ('+String(e&&e.message||e).slice(0,120)+'). The staircases are listed with their details.')})}
   // only a new size needs MapLibre's resize (it redraws the whole 3D scene); a redraw of the page alone does not
   else if(M.ctl){const w=M.host.clientWidth,h=M.host.clientHeight;if(w!==M.w||h!==M.h){M.w=w;M.h=h;M.ctl.resize()}sync()}else paintMsg()}
@@ -324,14 +324,12 @@ function stage(){const w=why(),s=V.sid&&rec(V.sid),g=V.grp&&points().find(x=>x.k
     +pill+meBar()+chooser3()+HWCampusHud.html({items:ctls(),find:finder(),legend:legend(),sheet:V.tab==='det'?HWCampusHud.sheet(half(),detPane(half())):''})
     +skyPanel()+(typeof HWCampusMagic!=='undefined'?HWCampusMagic.stage():'')+'<p class="cmpskycap" id="cmpskycap" role="status"></p>'
     +(typeof HWCampusStop!=='undefined'?HWCampusStop.html():'')+'<div class="cmpmsg" id="cmpmsg" role="status"'+(M.st==='ready'?' hidden':'')+'>'+esc(M.st==='error'?M.msg:'Loading the campus map…')+'</div></div>'}
-/** The search on the map: type a name, ID or building; only the matching markers stay on the map, and the matches are
-    offered as buttons under the box (no list to scroll). */
 const FINDN=6;
 function finds(){const q=V.q.trim();return q?shown().slice(0,FINDN):[]}
 function findRes(){const q=V.q.trim(),L=q?shown():[];if(!q)return '';
-  return L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
+  const b=HWCampusMagic.buildingResults(q);return b+(L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
     +(L.length>FINDN?'<li class="cmpfmore">'+(L.length-FINDN)+' more: type more of the name</li>':'')
-    :'<li class="cmpfmore">No staircase matches.</li>'}
+    :b?'':'<li class="cmpfmore">No staircase matches.</li>')}
 function finder(){return '<div class="cmpfind" role="search"><label for="cmpfind" class="cmpvh">Find a staircase on the map</label>'
   +'<input id="cmpfind" type="search" value="'+esc(V.q)+'" placeholder="Find a staircase: name, ID, building" autocomplete="off" aria-controls="cmpfindres">'
   +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')
@@ -432,8 +430,8 @@ acts.cmpforget=()=>{V.me=null;V.err='';if(M.ctl)M.ctl.me(null);keep()};
 D0.addEventListener('input',e=>{if(!e.target||(e.target.id!=='cmpq'&&e.target.id!=='cmpfind'))return;V.q=e.target.value.slice(0,80);persist();const L=shown(),l=$id('cmplist'),c=$id('cmpcount'),r=$id('cmpfindres');
   if(l)l.innerHTML=items(L);if(c)c.textContent=countTxt(L);if(r)r.innerHTML=findRes();filterMap()});
 // Enter in the search on the map picks the first match
-D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||e.target.id!=='cmpfind')return;const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
-/** Ask for one position (SHOW WHERE I AM only). On campus the nearest placed staircase is selected and the map goes there. */
+D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||e.target.id!=='cmpfind')return;const b=$id('cmpfindres')?.querySelector('[data-a=cmpbuilding]');if(b){e.preventDefault();b.click();return}const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
+// One GPS reading.
 function locate(){const g=navigator.geolocation;V.err='';
   const fail=m=>{V.gps='';V.err=m;if(S.v==='campus')keep()};
   if(!window.isSecureContext)return fail('Location needs a secure (https) page.');
