@@ -16,3 +16,6 @@ verify_jwt = true
 # water-scan answers signed-in players only, same as food-guess.
 [functions.water-scan]
 verify_jwt = true
+
+[functions.food-scan]
+verify_jwt = true
