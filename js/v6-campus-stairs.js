@@ -16,10 +16,57 @@ const D=document,$id=i=>D.getElementById(i),ico=(n,s)=>HWPixel.icon(n,s||1);
 let open=false;
 const there=()=>S.v==='campus';
 
+
+// Both maps use the same saved session IDs. Count distinct staircases, not taps.
+function visits(){
+  const byId=new Map(),day=today();
+  for(const row of HWStairs.all()){
+    if(!row.sid)continue;
+    const item=byId.get(row.sid)||{sessions:0,steps:0,today:false,best:0};
+    item.sessions++;item.steps+=row.total;item.best=Math.max(item.best,row.total);
+    if(row.d===day)item.today=true;
+    byId.set(row.sid,item);
+  }
+  return byId;
+}
+function badge(item){
+  return item?'<b class="trail-mark">'+(item.today?'Logged today':'Visited')+'</b>':'';
+}
+function record(id){
+  const item=visits().get(id);
+  if(!item)return '';
+  const rows=HWStairs.all().filter(r=>r.sid===id).sort((a,b)=>(b.d+b.t).localeCompare(a.d+a.t));
+  return '<details class="trail-record"><summary>'+badge(item)+' My history · '+item.sessions+(item.sessions===1?' session':' sessions')+'</summary>'
+    +'<p>'+item.steps+' total steps · Best session: '+item.best+' steps</p>'
+    +'<ol>'+rows.slice(0,5).map(r=>'<li>'+esc(r.d+' '+r.t)+' · '+(r.kind==='workout'?'Workout':'Climb')+' · '+r.total+' steps</li>').join('')+'</ol></details>';
+}
+function nav(world){
+  const tab=(active,action,label)=>'<button type="button" class="g cmpf" aria-pressed="'+active+'" '+(active?'disabled':'data-a="'+action+'"')+'>'+label+'</button>';
+  return '<div class="trail-nav cmpfilters" role="group" aria-label="Explore maps">'+tab(!world,'cmpkmku',world?'Return to KMKU':'KMKU campus')+tab(world,'cmpworld','Explore world stairs')
+    +(world?'<button type="button" class="g cmpf" data-a="trailquest">Adventure</button>':'')
+    +'<button type="button" class="g cmpf" data-a="trailhistory">'+ico('stairs')+' My stairs</button></div>';
+}
+acts.trailquest=()=>{
+  const panel=$id('world-quest')?.closest('details');if(!panel)return;
+  panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
+};
+acts.trailhistory=()=>{if(!open){openNow();redraw()}reveal('stairs');focusBtn()};
+acts.trailjump=d=>{
+  if(!['stlog','sthrg','ststudy','world-stage','cmpstage'].includes(d.target))return;
+  const target=d.target==='cmpstage'?($id('world-stage')||$id('cmpstage')):$id(d.target);if(!target)return;
+  if(d.target==='ststudy')target.querySelector('details').open=true;
+  target.tabIndex=-1;target.focus({preventScroll:true});reveal(d.target);
+};
+function shortcuts(){
+  const list=visits(),count=[...list.values()].filter(x=>x.today).length;
+  const jump=(id,label)=>'<button type="button" class="g cmpf" data-a="trailjump" data-target="'+id+'">'+label+'</button>';
+  return '<div class="trail-total">'+ico('stairs')+'<b>'+list.size+(list.size===1?' distinct staircase':' distinct staircases')+'</b> · '+count+' logged today</div>'
+    +'<div class="cmpfilters trail-links">'+jump('stlog','History')+jump('sthrg','Heart rate')+jump('ststudy','Study')+jump('cmpstage','Map')+'</div>';
+}
 function summary(){const d=today(),R=rng(7),n=sp(d),k=(typeof HWStairs!=='undefined'?HWStairs.all():[]).filter(s=>R.includes(s.d)).length;
   return n+' steps today · '+k+(k===1?' session':' sessions')+' in 7 days'}
 function html(){
-  const body=open?pages.stair():'',help=open&&typeof HWHall!=='undefined'?HWHall.panel('stair'):'',q=open&&typeof HWHall!=='undefined'?'<button type="button" class="g sm hwq stsecq" data-a="hwq" data-k="stair" aria-expanded="false" aria-controls="hwh3" aria-label="What is this section for?">?</button>':'';
+  const body=open?shortcuts()+pages.stair():'',help=open&&typeof HWHall!=='undefined'?HWHall.panel('stair'):'',q=open&&typeof HWHall!=='undefined'?'<button type="button" class="g sm hwq stsecq" data-a="hwq" data-k="stair" aria-expanded="false" aria-controls="hwh3" aria-label="What is this section for?">?</button>':'';
   return '<section class="stsec" id="stairs" aria-labelledby="stsec-t"><div class="pxp pxn stsech"><h2 class="pxh" id="stsec-t"><button type="button" class="stsecb" id="stsec-btn" data-a="stsec" aria-expanded="'+open+'" aria-controls="stsec-body">'
     +ico('stairs',2)+'<span class="stsect"><b>Stairs</b><small>'+(typeof HWHall!=='undefined'?'ENTERED BY YOU · ':'')+summary()+'</small></span><span class="stsecv" aria-hidden="true"></span></button>'+(typeof HWLuke!=='undefined'?HWLuke.btn('stair'):'')+q+'</h2></div>'
     +'<div id="stsec-body"'+(open?'':' hidden')+'>'+help+body+'</div></section>'}
@@ -60,6 +107,39 @@ HWUI.css('campusstairs',`
 .stsecv{flex:0 0 auto;width:12px;height:12px;border-right:4px solid var(--ink);border-bottom:4px solid var(--ink);transform:rotate(45deg);margin:0 6px 4px 0}
 .stsecb[aria-expanded="true"] .stsecv{transform:rotate(-135deg);margin:4px 6px 0 0}
 .stsecq{flex:0 0 auto;margin:0 8px 0 0}
+
+.trail-nav.cmpfilters,.trail-links.cmpfilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:6px;margin:0 0 12px}
+.trail-nav .cmpf,.trail-links .cmpf{min-width:0;padding:6px;white-space:normal;line-height:1.3}
+.trail-nav .cmpf[disabled]{opacity:1;cursor:default}
+.trail-total,.trail-record{border:2px solid var(--ln);background:var(--p2);padding:10px;margin:8px 0;font:14px/1.5 var(--fn)}
+.trail-total{border-inline-start:5px solid var(--gold)}
+.trail-record summary,.world-stairs>details>summary{cursor:pointer;min-height:44px;line-height:1.5;padding:10px 4px;overflow-wrap:anywhere}
+.trail-record{padding:0 10px}.trail-record ol{padding-left:20px}
+.trail-mark{color:var(--ink);border-bottom:2px solid var(--grn);font-size:12px}
+#stsec-body .ststats{grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr))}
+#stsec-body .ststat{min-width:0;overflow-wrap:anywhere;border-top:3px solid var(--ln)}
+#stsec-body .ststat:first-child{border-top-color:var(--gold)}
+#stsec-body .ststat:last-child:nth-child(odd){grid-column:1/-1}
+#stsec-body :is(#stlog,#sthrg,#ststudy),.cmpstage{scroll-margin-top:14px}
+#world-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:6px;max-height:22rem;overflow:auto;padding:3px;align-items:start}
+#world-results .cmpitem{grid-template-columns:auto minmax(0,1fr);min-width:0;white-space:normal;height:auto}
+.world-stairs>details{border-top:2px solid var(--ln);padding-block:3px;margin:0}
+.world-stairs .world-info{gap:6px}.world-stairs #world-place{min-width:0;max-width:100%}
+.world-stairs .world-toolbar{gap:8px;margin:6px 0}
+.world-stairs .world-quick-actions,.world-stairs .world-view-actions{flex:1 1 260px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.world-stairs .world-view-actions .world-modes{display:flex;flex-wrap:wrap;max-width:100%;gap:2px}
+.world-stairs .world-toolbar button{font-size:13px;padding:6px;white-space:normal;min-width:0;line-height:1.3;margin:0;justify-content:center;flex:1}
+.world-stairs .world-menu-panel{max-height:calc(100% - 104px);overflow:auto;overscroll-behavior:contain}
+.world-stairs .world-menu-panel .hudgrid{grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr))}
+.world-stairs #world-detail{overflow-wrap:anywhere}
+.world-stairs #world-detail .world-preview{max-width:100%;max-height:160px;object-fit:contain}
+@media(max-width:540px){
+ .trail-nav.cmpfilters{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .world-stairs .trail-nav.cmpfilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .trail-links.cmpfilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .world-stairs .world-toolbar .world-overview{font-size:12px}
+ .world-stairs .world-toolbar .cmpmode{padding:4px 2px;font-size:12px}
+}
 #stsec-body[hidden]{display:none}
 `);
-return{html,reveal,get open(){return open}}})();
+return{html,reveal,visits,badge,record,nav,get open(){return open}}})();
