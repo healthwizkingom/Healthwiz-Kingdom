@@ -1,8 +1,7 @@
 /* v6: the loading screen (owner's request, 2026-10-21). Not part of the original.
    White, with the HealthWiz icon (a heart in a wizard hat with an ECG line across it) drawn as an empty grey outline
    that tiny pixels fill in pinkish red as the app loads: the pixels drift in like ash and settle (a disintegration
-   played backwards), with a small percentage under the heart. It stays until the welcome page's background and the
-   other visuals that take time are ready: the scripts, the fonts and every image on the first page. Then it fades out.
+   played backwards), with a small percentage under the heart. After the first render, optional visuals get a short head start and can finish behind the menu.
    The percentage is how much of that has loaded (pieces counted, not bytes). With reduced motion the pixels simply
    appear. Loaded right after the original modules, so it shows while the rest of the app starts.
    The campus map shows the same animation over the map until it has fully drawn (owner's request, 2026-10-23):
@@ -26,7 +25,7 @@ const COL={1:'#f0506e',2:'#b02a4f',3:'#ffb3c1',4:null};
 const CSS='#hwload,.hwload{position:fixed;inset:0;z-index:5000;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .45s ease}'
   +'.hwload.inbox{position:absolute;z-index:40}'
   +'#hwload canvas,.hwload canvas{width:min(46vw,190px);height:auto;image-rendering:pixelated}#hwload .hwlp,.hwload .hwlp{font:600 11px/1 system-ui,sans-serif;color:#9a9a9a;letter-spacing:.08em;font-variant-numeric:tabular-nums}'
-  +'#hwload.out,.hwload.out{opacity:0;pointer-events:none}';
+  +'#hwload{transition-duration:.16s}#hwload.out,.hwload.out{opacity:0;pointer-events:none}';
 /** One loading screen: the app's (full page, id hwload) or one inside parent (the campus map). */
 function make(parent,label){
 let host=null,cv=null,pct=null,cells=[],out=[],shown=0,want=0,raf=0,t0=0,done=false,gone=false;
@@ -40,7 +39,7 @@ function build(){const G=grid();
   host.innerHTML='<canvas width="'+NX*C+'" height="'+NY*C+'" aria-hidden="true"></canvas><span class="hwlp">0%</span>';
   if(!D0.getElementById('hwload-css')){const st=D0.createElement('style');st.id='hwload-css';st.textContent=CSS;(D0.head||D0.documentElement).appendChild(st)}
   (parent||D0.body||D0.documentElement).appendChild(host);cv=host.querySelector('canvas');pct=host.querySelector('.hwlp')}
-function draw(now){raf=0;if(gone)return;const g=cv.getContext('2d'),rm=reduced();
+function draw(now){raf=0;if(gone)return;const g=cv.getContext('2d'),rm=reduced()||(!parent&&done);
   shown+=(want-shown)*Math.min(1,(now-(t0||now))/1000*(done?16:5));t0=now;if(want-shown<.01||rm)shown=want; // once loaded it fills quickly
   g.clearRect(0,0,cv.width,cv.height);g.fillStyle='#c9c9c9';out.forEach(([x,y])=>g.fillRect(x*C,y*C,C,C));
   let moving=false;
@@ -52,22 +51,46 @@ function draw(now){raf=0;if(gone)return;const g=cv.getContext('2d'),rm=reduced()
   raf=requestAnimationFrame(draw)}
 const kick=()=>{if(!raf&&!gone)raf=requestAnimationFrame(draw)};
 function set(p){want=Math.max(want,Math.min(1,p));kick()}
-function finish(){if(gone)return;gone=true;if(raf)cancelAnimationFrame(raf);raf=0;if(!host)return;host.classList.add('out');setTimeout(()=>{if(host)host.remove();host=null},500)}
+function finish(){if(gone)return;gone=true;if(raf)cancelAnimationFrame(raf);raf=0;if(!host)return;host.classList.add('out');setTimeout(()=>{if(host)host.remove();host=null},parent?500:180)}
 build();kick();
 /** set(fraction) moves the percentage on; end() fills the icon quickly and then fades out; finish() removes it at once. */
 return{set,end(){set(1);done=true;kick()},finish,get done(){return gone}}}
-/* ---------- what is loading: the scripts (to the end of parsing), the fonts, then the first page's images ---------- */
-function track(L){const set=L.set;let parts={dom:0,fonts:0,img:0};const upd=()=>set(parts.dom*.45+parts.fonts*.15+parts.img*.4);
-  const imgs=()=>{const L=[...D0.querySelectorAll('#main img')].filter(i=>i.currentSrc||i.src);if(!L.length){parts.img=1;upd();return Promise.resolve()}
-    let n=0;const one=()=>{n++;parts.img=n/L.length;upd()};
-    return Promise.all(L.map(i=>i.complete?Promise.resolve(one()):new Promise(r=>{const f=()=>{one();r()};i.addEventListener('load',f,{once:true});i.addEventListener('error',f,{once:true})})))};
-  const dom=()=>{parts.dom=1;upd()};
-  if(D0.readyState==='loading'){let k=0;const tick=setInterval(()=>{if(parts.dom)return clearInterval(tick);parts.dom=Math.min(.9,(++k)/12);upd()},80);D0.addEventListener('DOMContentLoaded',dom,{once:true})}else dom();
-  const fonts=(D0.fonts&&D0.fonts.ready?D0.fonts.ready:Promise.resolve()).then(()=>{parts.fonts=1;upd()});
-  const page=new Promise(r=>D0.readyState==='complete'?r():addEventListener('load',r,{once:true})).then(imgs);
-  const min=new Promise(r=>setTimeout(r,350)); // no flash on a fast load; otherwise it lasts as long as the loading
-  Promise.all([fonts,page,min]).then(()=>L.end());
-  setTimeout(()=>L.end(),12000)} // never stuck: whatever has not loaded by then loads behind the app
+/* Boot renders synchronously in hw-07-boot.js, before DOMContentLoaded.
+   Do not wait for window.load, offscreen images or the last drifting pixels. */
+function track(L){
+  let tick, fallback, grace, ended=false;
+  function reveal(){
+    if(ended)return;
+    ended=true;
+    clearInterval(tick);clearTimeout(fallback);clearTimeout(grace);
+    L.end();
+  }
+  function ready(){
+    clearInterval(tick);
+    if(ended)return;
+    L.set(.9);
+    grace=setTimeout(reveal,300);
+    const images=[...D0.querySelectorAll('#main img')].filter(i=>
+      !i.complete && (i.currentSrc||i.src) && i.loading!=='lazy');
+    const pending=images.map(i=>new Promise(resolve=>{
+      function settle(){
+        i.removeEventListener('load',settle);
+        i.removeEventListener('error',settle);
+        resolve();
+      }
+      i.addEventListener('load',settle);
+      i.addEventListener('error',settle);
+    }));
+    if(D0.fonts)pending.push(D0.fonts.ready);
+    Promise.all(pending).then(reveal,reveal);
+  }
+  fallback=setTimeout(()=>{clearInterval(tick);ended=true;L.finish()},12000);
+  if(D0.readyState==='loading'){
+    let k=0;
+    tick=setInterval(()=>L.set(Math.min(.8,++k/16)),80);
+    D0.addEventListener('DOMContentLoaded',ready,{once:true});
+  }else ready();
+}
 let app=null;
 try{app=make(null);track(app)}catch(e){console.error('[HWLoader]',e);const h=D0.getElementById('hwload');if(h)h.remove()}
 return{get done(){return !app||app.done},finish(){if(app)app.finish()},
