@@ -56,11 +56,11 @@ const W=W0(),reset=()=>{clearPhoto();clearTimeout(tt);clearTimeout(ft);Object.as
 const CL=()=>typeof HWCloud!=='undefined'?HWCloud:null,signed=()=>{const c=CL();return!!(c&&c.who())};
 
 /* ---------- 1. his search: Gemini with Google Search, through the food-guess Edge Function ---------- */
-const AIERR={offline:'You are offline, so I cannot search the web.',nokey:'My web search is not set up on the server yet.',
+const AIERR={age:'AI estimates are for adults (18+).',offline:'You are offline, so I cannot search the web.',nokey:'My web search is not set up on the server yet.',
   busy:'The web search is busy right now.',limit:'That is a lot of searching for one hour!',ai:'My web search came back muddled.',signin:'Sign in so I can search the web for any food.'};
 async function ball(){const c=CL();if(!c||!c.who())throw{code:'signin'};if(navigator.onLine===false)throw{code:'offline'};
   try{return await c.api('/functions/v1/food-guess',{method:'POST',body:{food:W.food},ms:45000})}
-  catch(e){const b=e.body||{};throw{code:e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai'}}}
+  catch(e){const b=e.body||{};throw{code:b.error==='age'?'age':e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai'}}}
 async function webSearch(){if(W.busy)return;const ticket=++generation;W.busy=1;W.err='';W.unknown=0;W.note2='';W.step='ask';draw();
   try{const r=await ball();if(ticket!==generation)return;W.busy=0;
     if(r&&r.result&&Array.isArray(r.result.items)&&r.result.items.length){W.res=r.result;W.items=r.result.items.map(i=>({label:i.label,x:1,v:i}));W.name='';W.step='guess'}
@@ -194,7 +194,7 @@ function scanPane(){
  const hint=!signed()?'Sign in under Settings to scan. You can still use the canteen menu.':!navigator.onLine?'Offline. Search the canteen menu or enter a meal manually.':'Choose a clear photo of your plate, without people or personal details.';
  return '<section class="awscan" id="awscan" aria-label="Scan food"><h3>'+ico('camera')+' SCAN FOOD</h3>'
    +(W.busy?'<p role="status">Luke is checking the portions…</p>':preparing?'<p role="status">Preparing photo…</p>':photo?
-     '<img alt="Meal preview" src="'+photo+'"><p>Analyse sends this resized photo to Google Gemini via HealthWiz. Google may use it to improve its services. Only send food photos you have permission to share.</p><button type="button" data-a="awsend">ANALYSE PHOTO</button>':
+     '<img alt="Meal preview" src="'+photo+'"><p>18+ only. Keep faces and personal details out of the frame. Analyse sends this resized photo to Google Gemini via HealthWiz. Google may use it to improve its services. Only send food photos you have permission to share.</p><button type="button" data-a="awsend">ANALYSE PHOTO</button>':
      '<p>'+hint+'</p>'+(disabled?'':'<div class="awsource"><button type="button" data-a="awcamera">Camera</button><button type="button" class="g" data-a="awgallery">Gallery</button></div><input hidden id="awcam" type="file" accept="image/*" capture="environment"><input hidden id="awfile" type="file" accept="image/*">'))
    +(W.err?'<p role="alert">'+esc(W.err)+'</p>':'')
    +'<button type="button" class="g" data-a="awmore">'+(W.busy?'Dismiss':'Back to food search')+'</button></section>';
@@ -236,7 +236,7 @@ acts.awsend=async()=>{
    }else throw Error();
  }catch(e){
    if(ticket!==generation)return;
-   W.err=e.status===401?'Sign in again to scan.':e.status===429?'Scan limit reached. Try later or use the menu.':
+   W.err=e.body?.error==='age'?'AI scans are for adults (18+). Use the canteen menu or log by hand.':e.status===401?'Sign in again to scan.':e.status===429?'Scan limit reached. Try later or use the menu.':
      e.status===503?'Scanner temporarily unavailable. Try again later or use the menu.':
      'Could not analyse this photo. Try a clearer picture or use food search.';
  }finally{
@@ -249,7 +249,7 @@ function askBox(){const on=signed();
   return '<label for="awq"><b>What did you eat?</b> <small class="mut">Food, portion, and anything extra or left out</small></label>'
     +'<div class="row awq"><input id="awq" type="search" autocomplete="off" maxlength="200" placeholder="e.g. nasi lemak, big plate, extra fried chicken, no sambal" value="'+esc(W.q)+'">'
     +'<button type="button" data-a="awgo"'+(W.busy?' disabled':'')+'>SEARCH</button></div>'
-    +'<small class="mut">'+(on?'Luke estimates nutrition with Gemini. Web sources appear when available.'
+    +'<small class="mut">'+(on?'18+ only. Google may review food searches. Enter food and portions only.'
       :'Signed out: he can only look at the Kolej MARA Kulim canteen menu. Sign in so he can search the web for any food.')+'</small>'
     +(W.note2?'<p class="mut awnote">'+esc(W.note2)+'</p>':'')}
 function askStep(){return (W.busy?'':'<button type="button" class="awscanbtn" data-a="awscan">'+ico('camera')+' SCAN FOOD</button>')+askBox()+(W.busy&&W.step==='ask'?'<p class="mut">Searching for <b>'+esc(W.food)+'</b>... this can take a few seconds.</p>':'')
