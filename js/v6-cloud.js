@@ -255,7 +255,21 @@ const paint=()=>{try{painter()}catch(e){console.error('[HWCloud]',e)}};
 
 // for js/v6-account.js, js/v6-board.js, js/v6-running.js, js/v6-runboard.js, js/v6-counsel.js: signed-in requests to the
 // same project (errors carry .code like http(), and .status / .body)
-const api=(path,o)=>http(path,o),who=()=>signed()?C.ses.uid:null;
+const who=()=>signed()?C.ses.uid:null;
+// Local guard for the five optional Gemini features. Server limits still apply.
+const aiPaths=new Set(['food-guess','food-scan','water-scan','medius-chat','luna-chat'].map(n=>'/functions/v1/'+n));
+let aiPause=0;
+async function api(path,o){
+ if(!aiPaths.has(path))return http(path,o);
+ const age=Number(st.p?.age);
+ if(!Number.isInteger(age)||age<18)throw fail('age','AI requires an adult profile.',403,{error:'age'});
+ if(Date.now()<aiPause)throw fail('busy','AI is taking a short break.',503,{error:'busy'});
+ try{return await http(path,o)}
+ catch(e){
+   if(e.body?.error==='busy'||e.status===503&&e.body?.error!=='nokey')aiPause=Date.now()+60000;
+   throw e
+ }
+}
 // Public Realtime broadcast carries no records. Refresh the bounded RPC on receipt.
 function watchStairs(refresh) {
   let socket, heartbeat, retry, debounce, closed=false;
