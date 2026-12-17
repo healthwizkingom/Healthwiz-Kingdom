@@ -138,7 +138,16 @@ export function shape(d: any) {
 async function gemini(b: { image: string, mime: string }) {
   const body = JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: 'Estimate the liquid in each drink container in this photo.' }, { inlineData: { mimeType: b.mime, data: b.image } }] }], generationConfig: GENERATION });
-  const r = await timed(GEMINI, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY }, body }, 40000).catch(() => null);
+  // One retry for temporary upstream failure, inside the app's 45 s deadline.
+  const send = (ms: number) => timed(GEMINI, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY }, body }, ms).catch(() => null);
+  const started = Date.now();
+  let r = await send(38000);
+  if (r?.status === 503 && Date.now() - started < 29000) {
+    await r.body?.cancel().catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 650 + Math.random() * 350));
+    r = await send(Math.max(1000,38000 - (Date.now() - started)));
+  }
+  if (r?.status === 503) return { error: 'busy', status: 503 };
   if (!r) return { error: 'ai', why: 'timeout' };
   if (r.status === 429) return { error: 'busy', status: 429 };
   if (!r.ok) {
@@ -171,3 +180,4 @@ Deno.serve(async req => {
   if (g.out) return json(200, g.out);
   return json(g.error === 'busy' || g.error === 'nokey' ? 503 : 502, { error: g.error });
 });
+
