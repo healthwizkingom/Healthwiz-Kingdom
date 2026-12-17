@@ -120,6 +120,45 @@ const HWWorldStairs = (() => {
     else if (full) setFull(false);
   });
 
+
+  const levels=['MILD','MODERATE','VIGOROUS'];
+  const levelNames=['Mild','Moderate','Vigorous'];
+  const level=row=>levels.indexOf(row.campus?row.appCategory:row.intensity);
+  const keyFor=row=>row.campus?row.id:'shared:'+row.id;
+  let filter='ALL';
+  function directory(){
+    return '<section class="trail-list" aria-label="Staircase directory"><h3 class="cmplh">'+HWPixel.icon('stairs')+' Staircases</h3>'
+      +'<div class="cmpfilters" role="group" aria-label="Filter staircase list">'+['ALL',...levels,'UNKNOWN','TODAY'].map((v,i)=>
+        '<button class="g cmpf" type="button" data-a="worldfilter" data-level="'+v+'" aria-pressed="'+(filter===v)+'">'+['All',...levelNames,'Unrated','Today'][i]+'</button>').join('')+'</div>'
+      +'<p id="world-count" class="cmpcount" aria-live="polite"></p><div id="world-results" role="group" aria-label="Staircases in view"></div></section>';
+  }
+  acts.worldfilter=d=>{
+    filter=d.level;
+    for(const b of document.querySelectorAll('[data-a="worldfilter"]'))b.setAttribute('aria-pressed',String(b.dataset.level===filter));
+    drawList(HWCampusStairs.visits());
+  };
+  function drawList(visits){
+    if(!el('results'))return;
+    const rows=results.filter(r=>!r.summary).map(row=>({
+      row,item:visits.get(keyFor(row)),rank:level(row),metres:fix?distance(fix,row):null
+    })).filter(x=>filter==='ALL'||(filter==='TODAY'?x.item?.today:(levels[x.rank]||'UNKNOWN')===filter));
+    if(fix)rows.sort((a,b)=>a.metres-b.metres);
+    const count=el('count');
+    if(count)count.textContent=rows.length?('Showing '+Math.min(200,rows.length)+' of '+rows.length+(fix?' · Nearest first · Straight-line distance':'')):'No matches. Try All or move the map.';
+    const list=el('results'),focused=document.activeElement?.dataset?.stop;
+    list.replaceChildren(...rows.slice(0,200).map(({row,item,rank,metres})=>{
+      const b=document.createElement('button');
+      b.type='button';b.className='g cmpitem';b.dataset.stop=row.id;
+      if(selected?.id===row.id)b.setAttribute('aria-current','true');
+      const dist=Number.isFinite(metres)?'<span>'+(metres<1000?Math.round(metres)+' m':(metres/1000).toFixed(1)+' km')+'</span>':'';
+      b.innerHTML='<span class="cmpdot '+(rank<0?'nol':'c'+(rank+1))+'" aria-hidden="true">'+(rank<0?'?':rank+1)+'</span>'
+        +'<span class="cmpnm">'+esc(row.name)+'</span><span class="cmpmeta"><b>'+(levelNames[rank]||'Unrated')+'</b>'
+        +'<span>'+(row.campus?'KMKU':'Community')+'</span>'+dist+HWCampusStairs.badge(item)+'</span>';
+      b.onclick=()=>{el('stage')?.scrollIntoView({block:'nearest'});pick(row)};
+      return b;
+    }));
+    if(focused)[...list.children].find(b=>b.dataset.stop===focused)?.focus({preventScroll:true});
+  }
   function paint() {
     if (!el('results')) return;
     el('status').textContent = message;
@@ -131,18 +170,9 @@ const HWWorldStairs = (() => {
       const remaining=unclaimed(scoutRows);
       if (remaining.length!==scoutRows.length) { scoutRows=remaining; controller?.showScouts(scoutRows); paintScouts(); }
     }
-    const visited = new Set(HWStairs.all().map(session => session.sid));
-    const hasVisit = row => visited.has(row.campus ? row.id : 'shared:' + row.id);
-    el('results').replaceChildren(...results.filter(row=>!row.summary).slice(0,200).map(row => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'g';
-      b.textContent = row.name + (hasVisit(row) ? ' · Visited' : '');
-      b.dataset.stop = row.id;
-      b.onclick = () => pick(row);
-      return b;
-    }));
-    controller?.show(results.map(row => ({ ...row, visited: hasVisit(row) })));
+    const visits=HWCampusStairs.visits();
+    drawList(visits);
+    controller?.show(results.map(row => ({ ...row, visited:visits.has(keyFor(row)) })));
   }
 
   async function browse(bounds) {
@@ -208,7 +238,10 @@ const HWWorldStairs = (() => {
     locator?.stop();
     locator = null;
   }
-  function rememberFix(value) { fix=value; }
+  function rememberFix(value) {
+    const previous=fix;fix=value;
+    if(previous && distance(previous,value)>=1 && !el('results')?.contains(document.activeElement))drawList(HWCampusStairs.visits());
+  }
   async function locate() {
     if (sheet) {sheet=false;redraw();}
     if (!controller) return;
@@ -818,7 +851,7 @@ const HWWorldStairs = (() => {
   }
   function worldToolbar() {
     return '<div class="world-toolbar">'
-      + '<div class="world-quick-actions">'+button('cmpkmku','Return to KMKU')+button('worldlocate','Use my location')+'</div>'
+      + '<div class="world-quick-actions">'+button('worldnearby','Nearby stairs')+button('worldlocate','Use my location')+'</div>'
       + '<div class="world-view-actions" role="group" aria-label="Map view">'
       + '<button type="button" class="cmpsb world-overview" data-a="worldoverview">'+mapIcon('globe')+'World overview</button>'
       + '<div class="cmpmodes world-modes">'+viewButton('world3d','3D view',view3D)+viewButton('world2d','2D view',!view3D)+'</div></div></div>';
@@ -857,24 +890,26 @@ const HWWorldStairs = (() => {
     const details = !sheet || !stop ? '' : stop.campus ? HWCampus.details(stop,workout?'workout':'stairs') : '<section class="card" id="world-detail" tabindex="-1"><h3>'+esc(stop.name)+'</h3>'
       + '<p>Community staircase · '+(intensity ? intensity+' (community rating)' : 'Unrated')+' · '+(stop.steps == null ? 'Step count unavailable' : stop.steps+' community-reported steps')+'</p>'
       + (stop.angle!=null ? '<p>Inclination '+esc(stop.angle)+'° (community-reported)</p>' : '')
+      + HWCampusStairs.record(keyFor(stop))
       + (stop.photo ? '<img class="world-preview" alt="Staircase preview" src="'+esc(stop.photo)+'">' : '')
       + (workout?'':HWCampus.preview(stop))
+      + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true, cat:stop.angle==null?null:HWStairs.bandOf(stop.angle) })
       + status('condition') + '<form id="world-condition-form"><label>Stair status<select name="tag">'+Object.entries(conditionNames).map(([tag,label])=>'<option value="'+tag+'">'+label+'</option>').join('')+'</select></label><button type="submit">Save status</button></form>'+status('condition-result')
       + (stop.notes ? '<p>'+esc(stop.notes)+'</p>' : '')
       + '<p>'+HWCampusData.activity('shared:'+stop.id).sessions+' saved sessions here</p>'
-      + HWStairs.logPanel(null, workout ? 'workout' : 'casual', { ...stop, id:'shared:'+stop.id, shared:true, cat:stop.angle==null?null:HWStairs.bandOf(stop.angle) })
+
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>';
-    return '<div class="card cmpcard world-stairs">'+worldToolbar()
+    return '<div class="card cmpcard world-stairs">'+HWCampusStairs.nav(true)+worldToolbar()
       + '<div class="world-info"><form id="world-place" role="search"><input id="world-place-input" aria-label="Find a Malaysian place" placeholder="Find a Malaysian place" type="search" required minlength="2" maxlength="100" value="'+esc(placeQuery)+'"><button type="submit">Search</button></form><details class="world-weather"><summary id="world-weather-pill">Map weather</summary><div id="world-weather" class="world-weather-data"></div></details></div>'
       + '<div id="world-place-results" class="world-place-results" role="group" aria-label="Place search results"></div>'+status('place-message')
-      + '<p>Drag the globe or zoom in to find staircases. Terrain and buildings appear in 3D where map data is available.</p>'
+      + '<p class="mut cmpsmall">Zoom in to find stairs. Tap a heart to log a climb.</p>'
       + '<div class="cmpstage'+(full?' cmpfull':'')+'" id="world-stage"><button type="button" class="cmpctl cmpfsb world-full" data-a="worldfull" id="world-full" aria-pressed="'+full+'" aria-label="'+(full?'Leave full screen':'Full screen map')+'">'+HWPixel.icon('expand')+'</button><div class="cmpslot" id="world-slot" aria-label="World staircase map"></div>'+status('grid-status')+'<div id="world-pin-controls" hidden><span class="world-crosshair" aria-hidden="true"></span><div class="world-pin-tools">'+button('worldpincenter','Use crosshair')+'<button type="button" class="g" data-a="worldsatellite" id="world-satellite" aria-pressed="false">Satellite view</button>'+button('worldpincancel','Cancel')+status('pin-status')+'</div></div>'+mapMenu()+(sheet?HWCampusHud.sheet(workout?'workout':'stairs',details):'')+HWCampusStop.html(true)+'</div>'
+      + directory()
       + '<p id="world-explored">'+esc(progress)+'</p>'
       + '<details><summary>Walking and jogging quests</summary><p>Use your location to explore. Visited cells are saved with your progress. Generating a loop sends the start and nearby waypoints to the public OSM walking router.</p><form id="world-quest"><label>Target distance<select name="km"><option value="1">1 km</option><option value="3">3 km</option><option value="5">5 km</option></select></label><button type="submit">Generate loop</button></form><p id="world-quest-result" role="status">'+esc(routeMessage)+'</p><button id="world-track" '+(route?'':'hidden')+' data-a="worldtrack">Track this loop</button>'+HWVoiceCoach.control()+'</details>'
       + status('location')+status('tiles')+status('status')+'<p id="world-link" role="status">'+esc(linkMessage)+'</p>'
       + '<details id="world-nearby"><summary>Nearby Stair &amp; Wellness Check-In</summary><p>Scout public stairs around your current location or the map centre. This sends that search area to an OpenStreetMap service.</p>'+button('worldlocate','Use my location')+'<button type="button" class="g" id="world-scout-button" data-a="worldscout">Scout nearby OSM stairs</button>'+status('scout-status')+'<div class="world-place-results" id="world-scouts"></div></details>'
       + '<details><summary>Go to coordinates</summary><form id="world-jump">'+coords()+'<button type="submit">Go to location</button></form></details>'
-      + '<div class="row" id="world-results" role="group" aria-label="Staircases in view"></div>'
       + (signed() ? '<details id="world-submit-panel"><summary>Add a new stair</summary><p>Choose a public staircase. Pan to the bottom of the stairs and use the map centre, or adjust the coordinates below. The position, notes and photo become public when published.</p>'
         + '<form id="world-submit">'+button('worldpin','Pick entrance on map')+button('worldcenter','Use map centre')+coords()+button('worldelevation','Check terrain elevation')+status('elevation')
         + '<label>Name<input name="name" required minlength="3" maxlength="100"></label><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
@@ -955,6 +990,7 @@ const HWWorldStairs = (() => {
       document.documentElement.classList.remove('cmp-fs');
     },
     destroy() {
+      filter='ALL';
     shown=false;
     setPinning(false);
     ++weatherSerial; ++scoutSerial; ++placeSerial;
