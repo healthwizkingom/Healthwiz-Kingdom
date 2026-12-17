@@ -70,10 +70,10 @@ function below(){return sigils()+journal()}
 
 /* ---------- actions ---------- */
 acts.cmplay=()=>{panel=!panel;keepY()};
-acts.cmplayt=d=>{const st=layState();if(!(d.k in st))return;st[d.k]=!st[d.k];ls.set(LK,st);const c=ctl();if(c&&c.layers)c.layers(st);keepY()};
+acts.cmplayt=d=>{const st=layState();if(!(d.k in st))return;st[d.k]=!st[d.k];ls.set(LK,st);const c=ctl();if(c&&c.layers)c.layers(st);nameLayers.get(c?.map)?.show(st.labels);keepY()};
 function openLm(id,fly){const c=ctl(),l=list().find(x=>x.id===id);if(!l)return;const F=found();fresh=null;
   if(!F[id]){F[id]=today();ls.set(FK,F);fresh=id;if(c)c.discover(id);toast('New landmark discovered: '+l.name)}
-  open=id;if(c){c.selectLandmark(id);if(fly)c.flyTo(l.lng,l.lat)}keepY()}
+  open=id;const layer=nameLayers.get(c?.map);if(layer)layer.highlight(layer.buildings.find(b=>l.osm?.includes(b.osm)));if(c){c.selectLandmark(id);if(fly)c.flyTo(l.lng,l.lat)}keepY()}
 acts.cmplmk=d=>openLm(d.id,true);
 acts.cmplmkx=()=>{open=null;fresh=null;const c=ctl();if(c)c.selectLandmark(null);keepY()};
 acts.cmplmkreset=()=>{if(!confirm('Forget the landmarks you discovered on this device? Your health records are not touched.'))return;ls.set(FK,{});const c=ctl();if(c)c.landmarkFound([]);open=null;keepY()};
@@ -82,7 +82,117 @@ HWEvents.on('entry:added',e=>{const x=e&&e.entry;if(!x||x.c!=='stair'||!x.m||!x.
   setTimeout(()=>{const c=ctl();if(!c||!c.ready||typeof HWCampus==='undefined')return;const g=HWCampus.points().find(p=>p.items.some(s=>s.id===x.m.sid));if(g)c.celebrate(g.key)},60)});
 HWEvents.on('data:reset',()=>{open=null;fresh=null});
 /** The map is ready: its compass needle follows the bearing. */
-function ready(c){const m=c&&c.map;if(!m)return;const set=()=>{const n=document.getElementById('cmpcomp');if(n)n.style.setProperty('--b',(-m.getBearing())+'deg')};m.on('rotate',set);set()}
+
+/* Upright screen-space labels. Use only the campus geometry already loaded by MapLibre. */
+const nameLayers=new WeakMap();
+function campusNames(c){
+ const m=c.map;if(!m.getContainer||nameLayers.has(m))return;
+ const geo=m.getSource?.('osm')?.serialize?.()?.data || m.getStyle?.()?.sources?.osm?.data;
+ if(!Array.isArray(geo?.features))return;
+ const host=m.getContainer(),canvas=document.createElement('canvas'),pen=canvas.getContext('2d');
+ if(!pen||!pen.roundRect)return;
+ canvas.className='hwCampusNames';canvas.setAttribute('aria-hidden','true');
+ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+ let target=null,frame=0,removed=false,enabled=layState().labels;
+function inside(x,y,r){
+ let yes=false;
+ for(let i=1;i<r.length;i++){
+ const [a,b]=r[i-1],[c,d]=r[i];
+ if((b>y)!=(d>y)&&x<(c-a)*(y-b)/(d-b)+a)yes=!yes
+ }return yes
+}
+function anchor(r){
+ // Polygon centroid, or a point inside the widest interior strip for a concave outline.
+ let area=0,sx=0,sy=0;
+ for(let i=1;i<r.length;i++){
+ const [a,b]=r[i-1],[c,d]=r[i],v=a*d-b*c;area+=v;sx+=(a+c)*v;sy+=(b+d)*v
+ }
+ let lng=sx/(3*area),lat=sy/(3*area);
+ if(!inside(lng,lat,r)){
+ let a=Math.min(...r.map(p=>p[1])),b=Math.max(...r.map(p=>p[1])),best=0;
+ for(let j=1;j<24;j++){
+ let y=a+(b-a)*j/24,xs=[];
+ for(let i=1;i<r.length;i++){const [u,v]=r[i-1],[x,t]=r[i];if((v>y)!=(t>y))xs.push(u+(x-u)*(y-v)/(t-v))}
+ xs.sort((x,y)=>x-y);
+ for(let k=1;k<xs.length;k+=2)if(xs[k]-xs[k-1]>best){lng=(xs[k]+xs[k-1])/2;lat=y;best=xs[k]-xs[k-1]}
+ }}
+ return {lng,lat}
+}
+const buildings=geo.features.filter(f=>f.geometry.type==='Polygon'&&(f.properties.kind==='building'||f.properties.kind==='sport'&&f.properties.name)).map((f,i)=>{
+ let p=f.properties,ref='B'+String(i+1).padStart(2,'0');
+ return {...anchor(f.geometry.coordinates[0]),name:p.name||ref,ref,known:!!p.name,sport:p.kind==='sport',osm:p.osm}
+});
+
+ function refresh(){if(!frame&&!removed)frame=requestAnimationFrame(()=>{frame=0;paintNames()})}
+ function paintNames(){
+ canvas.hidden=!enabled;
+ if(!enabled||!host.isConnected)return;
+ const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
+ const ratio=Math.min(2,window.devicePixelRatio||1),W=Math.round(w*ratio),H=Math.round(h*ratio);
+ if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+ pen.setTransform(ratio,0,0,ratio,0,0);pen.clearRect(0,0,w,h);
+ const zoom=m.getZoom()+1,box=host.getBoundingClientRect(),taken=[];
+ const stage=host.closest('.cmpstage')||host;
+ for(const el of stage.querySelectorAll('.stm,.clu,.lmk,.mydot,.hudbtn,.hudwavebtn,.cmpfsb,.maplibregl-ctrl')){
+ const r=el.getBoundingClientRect();if(r.width&&r.height)taken.push([r.left-box.left-3,r.top-box.top-3,r.right-box.left+3,r.bottom-box.top+3])
+ }
+ const project=p=>{const q=m.project([p.lng,p.lat]);return [q.x,q.y]};
+ const planned=[],used=new Set();
+ const candidates=buildings.filter(b=>b.known||zoom>=18.6||target===b).map(b=>{let [x,y]=project(b);return {b,x,y,weight:(target===b?-100:b.known?0:20)+Math.hypot(x-w/2,y-h/2)/Math.max(w,h)}}).sort((a,b)=>a.weight-b.weight);
+ for(let {b,x,y} of candidates){
+ if(x<0||x>w||y<0||y>h||zoom<18&&used.has(b.name))continue;
+ const active=b===target,fs=active?16:zoom<17.5?13:15;
+ const font='bold '+fs+'px system-ui, sans-serif';pen.font=font;
+ const lines=b.name.startsWith('Asrama ')&&zoom<18.5?['Asrama',b.name.slice(7)]:[b.name];
+ let width=Math.ceil(Math.max(...lines.map(t=>pen.measureText(t).width)))+16,height=lines.length*(fs+3)+8;
+ const positions=[[0,0],[0,-height/2-17],[0,height/2+16],[width/2+15,0],[-width/2-15,0]];
+ for(let dy of [-1,1])for(let dx of [-1,1])positions.push([dx*(width/2+8),dy*(height/2+18)]);
+ if(b.known)for(let dy of [-1,1])for(let dx of [0,-1,1])positions.push([dx*width*.56,dy*(height/2+48)]);
+ for(let [dx,dy] of positions){
+ const l=Math.round(x+dx-width/2),t=Math.round(y+dy-height/2),r=l+width,d=t+height;
+ if(l<4||r>w-4||t<4||d>h-4||taken.some(([a,b,c,e])=>a<r+2&&c>l-2&&b<d+2&&e>t-2))continue;
+ taken.push([l-4,t-4,r+4,d+4]);used.add(b.name);
+ planned.push({b,font,fs,lines,l,t,width,height,active});
+ if(dx||dy){pen.beginPath();pen.moveTo(x,y);pen.lineTo(clamp(x,l,r),clamp(y,t,d));pen.lineWidth=3;pen.strokeStyle='white';pen.stroke();pen.lineWidth=1.5;pen.strokeStyle='#241739';pen.stroke()}
+ break
+ }}
+ for(const {b,font,fs,lines,l,t,width,height,active} of planned){
+ pen.beginPath();pen.roundRect(l,t,width,height,7);pen.fillStyle=active?'#ffdc85':b.known?'#211633':'#374354';pen.fill();
+ pen.strokeStyle=active?'#211633':b.known?'#ffdb8a':'#fff';pen.lineWidth=1.5;pen.stroke();
+ pen.font=font;pen.textAlign='center';pen.textBaseline='middle';pen.fillStyle=active?'#211633':'white';
+ lines.forEach((line,i)=>pen.fillText(line,l+width/2,t+height/2+1+(i-(lines.length-1)/2)*(fs+3)))
+ }
+}
+
+ const listeners=['move','resize','idle'];
+ nameLayers.set(m,{buildings,refresh,show(on){enabled=on;canvas.hidden=!on;refresh()},highlight(b){target=b;refresh()}});
+ host.append(canvas);host.classList.add('hwNamesOn');
+ for(const event of listeners)m.on(event,refresh);
+ m.on('remove',()=>{removed=true;cancelAnimationFrame(frame);canvas.remove();host.classList.remove('hwNamesOn');nameLayers.delete(m)});
+ refresh()
+}
+function buildingResults(q){
+ const layer=nameLayers.get(ctl()?.map);if(!layer)return '';
+ const words=q.toLowerCase().split(/\s+/);
+ return layer.buildings.filter(b=>words.every(v=>(b.ref+' '+b.name).toLowerCase().includes(v))).slice(0,6).map(b=>
+ '<li><button type="button" class="cmpfr" data-a="cmpbuilding" data-ref="'+b.ref+'">'+HWPixel.icon('map',1)+'<span><b>'+esc(b.name)+'</b><small>'+(b.known?'Campus · '+esc(b.osm):'Temporary reference · name unavailable')+'</small></span></button></li>').join('')
+}
+acts.cmpbuilding=d=>{
+ const c=ctl(),layer=nameLayers.get(c?.map),b=layer?.buildings.find(x=>x.ref===d.ref);if(!b)return;
+ if(HWCampusHud.state.menu)acts.hudmenu();
+ acts.cmpqx();layer.highlight(b);c.map.easeTo({center:[b.lng,b.lat],zoom:18.7,duration:HWUI.reduced()?0:400});
+ if(!layState().labels)toast('Turn on Building labels in Layers to show names.')
+};
+HWUI.css('campusnames',`
+.cmpmap .hwCampusNames{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.cmpmap.hwNamesOn .blab,.cmpmap.hwNamesOn .lmk .lmkn{display:none!important}
+.cmpmap .lmk .lmkn,.cmpmap .blab{color:white!important;background:#211633!important;border:1px solid #ffcf69!important;font:700 15px/1.3 system-ui,sans-serif!important;text-shadow:none!important;border-radius:7px;padding:4px 8px}
+.cmpmap .lmk .lmkn{transform:translateX(-50%)!important}
+.cmpmap button.lmk{min-height:0;padding:0;border-radius:50%}
+.cmpmap button.lmk .lmki{transform:none}
+`);
+
+function ready(c){const m=c&&c.map;if(!m)return;const set=()=>{const n=document.getElementById('cmpcomp');if(n)n.style.setProperty('--b',(-m.getBearing())+'deg')};m.on('rotate',set);set();campusNames(c)}
 {const p=pages.campus;if(p)pages.campus=function(){const h=p.apply(this,arguments);Promise.resolve().then(()=>{const c=ctl();if(c&&c.map){const n=document.getElementById('cmpcomp');if(n)n.style.setProperty('--b',(-c.map.getBearing())+'deg')}});return h}}
 
 HWUI.css('campusmagic',`
@@ -112,4 +222,4 @@ html.hw-rm .cmplmk.new,html.hw-still .cmplmk.new{animation:none}
 .cmpcard[data-mode="fantasy"] .cmpctls .cmpctl[aria-pressed="true"],.cmpcard[data-mode="fantasy"] .cmpctls .cmpctl[aria-expanded="true"]{background:radial-gradient(circle at 50% 35%,#f2c14e,#a5741f 75%);color:#1a1430}
 .cmpcard[data-mode="fantasy"] .cmpcomp i{border-bottom-color:#ffd36a;filter:drop-shadow(0 0 3px #ffd36a)}
 `);
-return{stage,below,layerBtn,layers:layState,foundIds:()=>Object.keys(found()),open:id=>openLm(id,false),ready,counts,get current(){return open}}})();
+return{stage,buildingResults,below,layerBtn,layers:layState,foundIds:()=>Object.keys(found()),open:id=>openLm(id,false),ready,counts,get current(){return open}}})();
