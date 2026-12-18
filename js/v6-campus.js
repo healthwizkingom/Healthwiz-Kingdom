@@ -41,7 +41,14 @@ let GL=null;
 const web=()=>/^https?:$/.test(location.protocol);
 function hasGL(){if(GL==null){try{const c=D0.createElement('canvas');GL=!!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){GL=false}}return GL}
 /** Why the map cannot run here, or '' when it can. Checked without any request. */
-let light=true;
+let light=true,smooth3D=true;
+try{smooth3D=sessionStorage.getItem('hw:campus3d')!=='detail'}catch{}
+function warm3D(){
+ if(navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'')||window.HWObsMap||M.mod)return;
+ if(!D0.querySelector('link[data-campus-warm]')){
+  const link=D0.createElement('link');link.rel='modulepreload';link.href='observatory/main.js';link.dataset.campusWarm='1';D0.head.append(link)
+ }
+}
 function why(){if(!web())return 'file';if(typeof Promise==='undefined'||!('noModule' in D0.createElement('script')))return 'old';if(!light&&!hasGL())return 'gl';return ''}
 const WHY={file:'The campus map needs the app to be opened from its web address (https). Opened from this device or as the single-file copy, it cannot load the map, so the staircases are listed below with their details.',
   old:'This browser cannot load the campus map. The staircases are listed below with their details.',
@@ -56,8 +63,8 @@ const fsClass=()=>D0.documentElement.classList.toggle('cmp-fs',!!(!worldView&&V.
 function mount(){fsClass();const slot=$id('cmpmapslot');if(!slot||why())return;
   if(!M.host){M.host=D0.createElement('div');M.host.className='cmpmap';M.host.setAttribute('aria-label',light?'Campus map. Drag or pinch to explore. Search to select a staircase.':'Campus map with illustrative terrain. Drag to move, pinch or scroll to zoom, two fingers to rotate and tilt. Tab to a staircase marker and press Enter.')}
   if(M.host.parentNode!==slot)slot.appendChild(M.host);
-  if(M.st==='off'){M.st='loading';M.msg='';const g=++M.gen;paintMsg();if(!light)loadShow(g);
-    (light?Promise.resolve():loadModule()).then(X=>{if(g!==M.gen)return;return (light?HWCampusMagic.lightweight:X.create)({container:M.host,cancelled:()=>g!==M.gen,performanceMode:st.s.perf==='performance',groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
+  if(M.st==='off'){if(light)setTimeout(()=>{if(light&&M.host?.isConnected)warm3D()},550);M.st='loading';M.msg='';const g=++M.gen;paintMsg();if(!light)loadShow(g);
+    (light?Promise.resolve():loadModule()).then(X=>{if(g!==M.gen)return;return (light?HWCampusMagic.lightweight:X.create)({container:M.host,cancelled:()=>g!==M.gen,performanceMode:smooth3D,groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
       onSelect:t=>{if(t&&t.group)pickGroup(t.group);else if(t&&t.id)pick(t.id,'map')},onCamera:c=>{if(!ME.used)V.cam=c;persist()},
       visited:id=>HWCampusData.activity(id).sessions>0,
       onLandmark:id=>{if(typeof HWCampusMagic!=='undefined')HWCampusMagic.open(id)},found:()=>typeof HWCampusMagic!=='undefined'?HWCampusMagic.foundIds():[],layers:typeof HWCampusMagic!=='undefined'?HWCampusMagic.layers():undefined,onUserMove:()=>{if(meOn()&&ME.follow){ME.follow=false;if(S.v==='campus')keep()}},
@@ -69,7 +76,7 @@ function mount(){fsClass();const slot=$id('cmpmapslot');if(!slot||why())return;
 function loadShow(g){if(M.load)M.load.finish();M.load=typeof HWLoader!=='undefined'&&HWLoader.show?HWLoader.show(M.host,'Loading the campus map'):null;if(!M.load)return;
   const t0=Date.now(),L=M.load,tick=setInterval(()=>{const c=M.ctl;if(g!==M.gen||L.done){clearInterval(tick);return}
     const parts=[!!M.mod,!!c,!!(c&&c.ready),!!(c&&c.ready&&(c.modelsReady||c.models==='failed'||c.models==='stand-ins'||!c.buildingsOn)),!!(c&&c.ready&&c.decoSettled)];
-    const all=parts.every(Boolean)&&c.quietMs>600;L.set(parts.filter(Boolean).length/parts.length*.92+(all?.08:0));
+    const all=!!c?.ready;L.set(parts.filter(Boolean).length/parts.length*.92+(all?.08:0));
     if(all||M.st==='error'||Date.now()-t0>25000){clearInterval(tick);L.end()}},150)}
 function fail(m){if(!light){acts.cmpdimension();toast('3D unavailable. Switched to 2D.');return}M.st='error';if(M.load){M.load.finish();M.load=null}M.skyk=null;M.msg=m;HWCampusHud.aware(false);if(M.ctl){M.ctl.destroy();M.ctl=null}if(M.host){M.host.remove();M.host=null}if(S.v==='campus')keep()}
 function unmount(){M.gen++;if(M.load){M.load.finish();M.load=null}M.skyk=null;clearInterval(M.skyT);M.skyT=0;if(M.ctl){persist();M.ctl.destroy()}M.ctl=null;if(M.host)M.host.remove();M.host=null;M.st='off';M.msg=''}
@@ -351,7 +358,7 @@ function page(){
   return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'">'
     +(!why()?HWCampusStairs.nav(false)+HWCampusMagic.bar(light):'')
     +'<p class="mut cmpsmall">Tap a number to see nearby stairs. Tap a heart to log a climb.</p>'
-    +(!light&&st.s.perf==='performance'?'<p class="mut">Performance mode uses simpler buildings, trees and hearts. Change Visual Quality in Settings to restore the full scenery.</p>':'')
+    +(!light?'<div class="row"><span class="mut">'+(smooth3D?'Smooth 3D · simpler scenery':'Detailed 3D · more scenery')+'</span><button type="button" class="g" data-a="cmpquality">'+(smooth3D?'Use detailed 3D':'Use smooth 3D')+'</button></div>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
     // or the list of staircases; nothing in between (owner's request, 2026-10-21)
@@ -374,6 +381,9 @@ function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid
 // a GPS check-in (js/v6-gps.js) found the staircase the player is at: it becomes the selection, its Details open
 HWEvents.on('activity:checkin',e=>{if(!e||!rec(e.sid))return;V.sid=e.sid;V.grp=null;V.tab='det';V.fly=placed(rec(e.sid));persist();if(S.v==='campus')setTimeout(()=>{if(S.v==='campus')keep()},0)});
 function pickGroup(key){if(!points().some(g=>g.key===key))return;V.grp=key;V.sid=null;V.tab='det';V.fly=false;keep();toDet()}
+acts.cmpquality=()=>{if(light)return;meStop(true);unmount();unmount3d();smooth3D=!smooth3D;
+ try{sessionStorage.setItem('hw:campus3d',smooth3D?'smooth':'detail')}catch{}
+ V.vw=false;keep()};
 acts.cmpdimension=()=>{if(light&&!hasGL())return toast('3D needs WebGL. You can still use 2D.');meStop(true);unmount();unmount3d();light=!light;V.skyo=false;V.vw=false;if(V.cam)V.cam.p=light?0:52;keep()};
 acts.cmpworld=()=>{if(why())return;if(!hasGL())return toast('Worldwide needs WebGL.');HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
 acts.cmpkmku=()=>{unmount3d();HWWorldStairs.destroy();worldView=false;keep()};

@@ -26,13 +26,13 @@ function addOnce(tag, attrs) {
   if (old) return old.__p;
   const el = document.createElement(tag);
   Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
-  el.__p = new Promise((ok, no) => { el.onload = () => ok(); el.onerror = () => no(new Error('could not load ' + (attrs.src || attrs.href))); });
+  el.__p = new Promise((ok, no) => { el.onload = () => ok(); el.onerror = () => { el.remove(); no(new Error('could not load ' + (attrs.src || attrs.href))); }; });
   document.head.appendChild(el);
   return el.__p;
 }
 /** MapLibre GL JS: a classic UMD script that defines window.maplibregl, and its stylesheet, plus this module's styles. */
 function loadLib() {
-  if (window.maplibregl) return Promise.resolve();
+  if (window.maplibregl && lib) return lib;
   return lib || (lib = Promise.all([
     addOnce('script', { src: at('vendor/maplibre-gl/maplibre-gl.js'), 'data-hwobs': 'ml' }),
     addOnce('link', { rel: 'stylesheet', href: at('vendor/maplibre-gl/maplibre-gl.css'), 'data-hwobs': 'mlcss' }),
@@ -41,7 +41,7 @@ function loadLib() {
 }
 async function loadData() {
   if (data) return data;
-  const get = async u => { const r = await fetch(at(u), { cache: 'no-cache' }); if (!r.ok) throw new Error(u + ': HTTP ' + r.status); return r.json(); };
+  const get = async u => { const r = await fetch(at(u)); if (!r.ok) throw new Error(u + ': HTTP ' + r.status); return r.json(); };
   const [osm, zones] = await Promise.all([get('data/campus-osm.geojson'), get('data/elevation-zones.geojson')]);
   data = { osm, zones, terrain: createTerrain(zones) };
   return data;
@@ -52,14 +52,11 @@ window.HWObsMap = {
   /** The map's sky from the live reading and the clock (./sky.js). */
   sky: { state: skyState, words: skyWords, previews: PREVIEWS },
   async world(opts) {
-    await loadLib();
-    const { createWorld } = await import('./world.js');
+    const [, { createWorld }] = await Promise.all([loadLib(),import('./world.js')]);
     return createWorld(opts);
   },
   async create(opts) {
-    await loadLib();
-    if (opts.cancelled?.()) throw new Error('Campus view closed');
-    const d = await loadData();
+    const [,d] = await Promise.all([loadLib(),loadData()]);
     if (opts.cancelled?.()) throw new Error('Campus view closed');
     if (!window.maplibregl) throw new Error('the map library did not load');
     return createMap(Object.assign({}, opts, { osm: d.osm, terrain: d.terrain }));
@@ -92,3 +89,4 @@ window.HWObsMap = {
   get loaded() { return !!data; },
 };
 window.dispatchEvent(new Event('hwobs:ready'));
+

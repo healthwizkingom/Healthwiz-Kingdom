@@ -893,7 +893,7 @@ const HWWorldStairs = (() => {
   }
   function worldToolbar() {
     return '<div class="world-toolbar">'
-      + '<div class="world-quick-actions">'+button('worldlocate','Locate me')+button('worldlist','Stair list')+button('worldnearby','Find nearby')+'<button type="button" data-a="worldadd">+ Add stairs</button></div>'
+      + '<div class="world-quick-actions">'+button('worldlocate','Locate me')+button('worldlist','In view')+button('worldnearby','Find nearby')+'<button type="button" data-a="worldadd">+ Add stairs</button></div>'
       + '<div class="world-view-actions" role="group" aria-label="Map view">'
       + '<button type="button" class="cmpsb world-overview" data-a="worldoverview">'+mapIcon('globe')+'World overview</button>'
       + '<div class="cmpmodes world-modes">'+viewButton('world3d','3D view',view3D)+viewButton('world2d','2D view',!view3D)+'</div></div></div>';
@@ -941,7 +941,7 @@ const HWWorldStairs = (() => {
       + '<p>'+HWCampusData.activity('shared:'+stop.id).sessions+' saved sessions here</p>'
 
       + (signed() ? '<form id="world-report"><label>Report a problem<select name="reason"><option value="incorrect">Incorrect details</option><option value="inaccessible">Inaccessible staircase</option></select></label><button type="submit">Send report</button></form>'+status('report-result') : '<p>Sign in from Settings to report a stop.</p>')+'</section>';
-    return '<div class="card cmpcard world-stairs">'+HWCampusStairs.nav(true)+worldToolbar()
+    return '<div class="card cmpcard world-stairs">'+HWCampusStairs.nav(true)+catalogHTML()+worldToolbar()
       + '<div class="world-info"><form id="world-place" role="search"><input id="world-place-input" aria-label="Find a Malaysian place" placeholder="Find a Malaysian place" type="search" required minlength="2" maxlength="100" value="'+esc(placeQuery)+'"><button type="submit">Search</button></form><details class="world-weather"><summary id="world-weather-pill">Map weather</summary><div id="world-weather" class="world-weather-data"></div></details></div>'
       + '<div id="world-place-results" class="world-place-results" role="group" aria-label="Place search results"></div>'+status('place-message')
       + '<p class="mut cmpsmall">Tap a heart or pick from Stair list to log a climb. Missing a public staircase? Choose + Add stairs.</p>'
@@ -958,16 +958,90 @@ const HWWorldStairs = (() => {
         + '<h3>2 · Name the stairs</h3><label>Staircase name<input placeholder="e.g. North park entrance" name="name" required minlength="3" maxlength="100"></label><details><summary>Optional details and photo</summary><label>Number of steps (optional)<input name="steps" type="number" min="1" max="1000"></label>'
         + '<label>Inclination angle (°, optional)<input name="angle" type="number" step="any" min="0.01" max="89.99"></label><details><summary aria-label="How to measure stair angle and count steps">?</summary><strong>Quick 5-step average</strong><ol><li>Measure vertical rise and horizontal run across five typical steps.</li><li>Divide both by five. Angle in degrees = atan(average rise / average run) × 180 / π. Or lay a phone level along a straightedge across the step nosings.</li></ol><strong>Full staircase count</strong><ol><li>Count every step from bottom to top.</li><li>Multiply the count by one step’s rise, or measure floor-to-floor height. Measure the total horizontal run along the flights.</li><li>Angle in degrees = atan(total rise / total run) × 180 / π. Use the same units for both lengths.</li></ol></details>'
         + '<label>Intensity (optional)<select name="intensity"><option value="">Unrated</option><option value="MILD">Mild</option><option value="MODERATE">Moderate</option><option value="VIGOROUS">Vigorous</option></select></label><fieldset><legend>Photo of the staircase (optional)</legend><p>The photo will appear on the public heart. Choose a photo without people or personal details.</p><label>Take a photo<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Choose a photo<input type="file" name="picture" accept="image/*"></label></fieldset><label>Public access notes (optional)<textarea name="notes" maxlength="500"></textarea></label></details><h3>3 · Check before sharing</h3><p>Publishing adds a public pin. Log your climb separately.</p><button type="submit">Publish staircase</button></form>'
-        + status('submit-result')+button('worldmine','Check my submissions')+status('mine')+'</details>' : '<details id="world-sign"><summary>Add public stairs</summary><p>Sign in to publish a staircase. Its location, name, photo and notes will be public. You can log a climb at an existing pin without signing in.</p>'+button('worldsignin','Sign in to add stairs')+button('worldlist','Choose existing stairs')+'</details>')+'</div>';
+        + status('submit-result')+'</details>' : '<details id="world-sign"><summary>Add public stairs</summary><p>Sign in to publish a staircase. Its location, name, photo and notes will be public. You can log a climb at an existing pin without signing in.</p>'+button('worldsignin','Sign in to add stairs')+button('worldlist','Choose existing stairs')+'</details>')+'</div>';
   }
-  acts.worldmine = async () => {
-    const node = el('mine');
-    if (!node) return;
-    try {
-      const rows = await rpc('mine', {});
-      node.textContent = rows.map(row => row.name + ' — ' + row.status).join(' · ') || 'No submissions yet.';
-    } catch (_) { if (node) node.textContent = 'Submission status is unavailable.'; }
-  };
+  function catalogHTML(){
+    return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">'+button('worldcommunity','Community stairs')+button('worldmine','My submissions')+'</div>'+
+      '<section id="world-catalog" hidden style="padding:10px;border:1px solid var(--ln);border-radius:12px;margin-bottom:10px;scroll-margin-top:12px"></section>';
+  }
+  let catalogGeneration=0;
+  async function catalog(mine=false,q='',page=0,notice=''){
+    const panel=el('catalog'),seq=++catalogGeneration,user=HWCloud.who();
+    if(!panel)return;
+    const alive=()=>panel.isConnected&&seq===catalogGeneration&&user===HWCloud.who();
+    panel.hidden=false;
+    panel.innerHTML='<div class="row"><b>'+(mine?'My submissions':'Community stairs')+'</b><button type="button" class="g">Close</button></div><p class="mut">'+(mine?'Stairs you added. For climbs, open My stairs.':'Published stairs from all areas, including your own. Newest first.')+'</p><div role="status"></div>';
+    panel.querySelector('button').onclick=()=>{catalogGeneration++;panel.replaceChildren();panel.hidden=true};
+    const msg=panel.querySelector('[role=status]');
+    const btn=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.className='g';b.textContent=label;b.onclick=fn;parent.append(b);return b};
+    reveal(panel);
+    if(mine&&!user){
+      msg.textContent='Sign in to view or edit stairs you added.';
+      btn(panel,'Sign in',()=>HWAccount.open(()=>requestAnimationFrame(()=>{if(shown)catalog(true)})));
+      return;
+    }
+    const form=document.createElement('form');
+    form.innerHTML='<label>Search by name<input type="search" maxlength="100" name="term" placeholder="Staircase name"></label><button type="submit">Search</button>';
+    form.elements.term.value=q;
+    form.onsubmit=e=>{e.preventDefault();catalog(mine,form.elements.term.value.trim())};
+    panel.append(form);
+    if(q)btn(panel,'Clear search',()=>catalog(mine));
+    msg.textContent='Loading stairs…';
+    let rows;
+    try{rows=await rpc('catalog',{own_only:mine,search_text:q,page_no:page},!!user);if(!Array.isArray(rows))throw Error()}
+    catch{if(alive()){msg.textContent='Could not load stairs. Check your connection.';btn(panel,'Retry',()=>catalog(mine,q,page))}return}
+    if(!alive())return;
+    msg.textContent=notice||(rows.length?'Page '+(page+1):q?'No matching stairs.':mine?'No submissions yet.':'No published stairs yet.');
+    const list=document.createElement('div');list.style.cssText='max-height:48vh;overflow:auto;overscroll-behavior:contain';panel.append(list);
+    for(const row of rows.slice(0,20)){
+      const card=document.createElement('article');list.append(card);card.style.cssText='padding:12px 0;border-top:1px solid var(--ln);overflow-wrap:anywhere';
+      const title=document.createElement('strong'),info=document.createElement('p'),actions=document.createElement('div');
+      title.textContent=row.name;
+      info.textContent=[row.owned?'Yours':'Community',row.status,row.steps?row.steps+' steps':'Steps unknown',row.intensity,row.lat.toFixed(5)+', '+row.lng.toFixed(5)].filter(Boolean).join(' · ');
+      card.append(title,info,actions);actions.className='row';
+      if(row.status==='approved')btn(actions,'Show on map',async()=>{
+        if(!controller?.ready){msg.textContent='Map not ready yet. Try again shortly.';return}
+        try{
+          const point=(await rpc('point',{stop:row.id},false))?.[0];
+          if(!alive())return;
+          if(!point)throw Error();
+          fly(point,18);el('stage')?.scrollIntoView({block:'nearest'});await pick(point);
+        }catch{if(alive())msg.textContent='Could not open this pin. Refresh the list.'}
+      });
+      if(!user||!row.owned||row.status==='rejected')continue;
+      btn(actions,'Edit',()=>{
+        if(!alive()||card.querySelector('form'))return;
+        const edit=document.createElement('form');card.append(edit);
+        edit.innerHTML='<label>Name<input required minlength="3" maxlength="100" name="label"></label><label>Notes<textarea name="details" maxlength="500"></textarea></label><label>Steps<input type="number" min="1" max="1000" name="count_steps"></label><label>Intensity<select name="difficulty"><option value="">Unrated</option><option>MILD</option><option>MODERATE</option><option>VIGOROUS</option></select></label><label>Angle (°)<input type="number" min="0.01" max="89.99" step="any" name="slope"></label><details><summary>Correct entrance coordinates</summary><label>Latitude<input required type="number" min="-85.05" max="85.05" step="any" name="y"></label><label>Longitude<input required type="number" min="-180" max="180" step="any" name="x"></label></details><p>Approved changes are public. Photo and climb history stay unchanged.</p><p role="alert"></p><button type="submit">Save changes</button>';
+        const fields={label:row.name,details:row.notes,count_steps:row.steps,difficulty:row.intensity,slope:row.angle,x:row.lng,y:row.lat};
+        for(const [k,v] of Object.entries(fields))edit.elements[k].value=v??'';
+        const save=edit.querySelector('button'),error=edit.querySelector('[role=alert]');
+        const cancel=btn(edit,'Cancel',()=>edit.remove());
+        edit.elements.label.focus();
+        edit.onsubmit=async e=>{
+          e.preventDefault();if(save.disabled||!alive())return;
+          const v=Object.fromEntries(new FormData(edit));
+          v.label=v.label.trim();if(v.label.length<3){error.textContent='Enter at least three characters.';return}
+          for(const k of ['x','y','count_steps','slope'])v[k]=v[k]===''?null:Number(v[k]);
+          v.difficulty=v.difficulty||null;
+          if((row.lng!==v.x||row.lat!==v.y)&&HWCampus.points().some(p=>HWGps.dist(v.y,v.x,p.lat,p.lng)<12)){error.textContent='Too close to a KMKU stop.';return}
+          save.disabled=cancel.disabled=true;error.textContent='Saving…';
+          try{
+            const ok=await rpc('revise',{stop:row.id,expected:row.revision,...v});
+            if(!alive())return;
+            if(ok!==true){error.textContent='This submission changed. Reopen My submissions before editing.';return}
+            cache.clear();overview=[];controller?.refresh();
+            await catalog(mine,q,page,'Saved. Clear search if the name changed.');
+          }catch(err){error.textContent=err.body?.message==='Duplicate staircase'?'Another staircase is within 12 metres.':'Could not confirm the save. Reopen My submissions to check.'}
+          finally{save.disabled=cancel.disabled=false}
+        };
+      });
+    }
+    if(page)btn(panel,'Previous',()=>catalog(mine,q,page-1));
+    if(rows.length>20)btn(panel,'Next',()=>catalog(mine,q,page+1));
+  }
+  acts.worldcommunity=()=>catalog(false);
+  acts.worldmine=()=>catalog(true);
   acts.worldcenter = () => {
     const c = controller?.map.getCenter().wrap(), f = el('submit');
     if (c && f) {
@@ -1020,7 +1094,7 @@ const HWWorldStairs = (() => {
   return { html, mount, openSheet, readLink, setLink(value){sharedTarget=value;}, pickCampus(id){pick(results.find(r=>r.id===id));},
     get selected(){return selected;}, closeSheet,
     suspend() {
-      shown=false;
+      shown=false;++catalogGeneration;
       sheet=false;
       setPinning(false);
       ++weatherSerial; ++scoutSerial; ++placeSerial;
@@ -1035,7 +1109,7 @@ const HWWorldStairs = (() => {
     },
     destroy() {
       filter='ALL';query='';
-    shown=false;
+    shown=false;++catalogGeneration;
     setPinning(false);
     ++weatherSerial; ++scoutSerial; ++placeSerial;
     clearTimeout(weatherTimer);

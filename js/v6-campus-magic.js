@@ -123,12 +123,13 @@ const buildings=geo.features.filter(f=>f.geometry.type==='Polygon'&&(f.propertie
  return {...anchor(f.geometry.coordinates[0]),name:p.name||ref,ref,known:!!p.name,sport:p.kind==='sport',osm:p.osm}
 });
 
- function refresh(){if(!frame&&!removed)frame=requestAnimationFrame(()=>{frame=0;paintNames()})}
+ let lastPaint=-Infinity;
+ function refresh(){if(!frame&&!removed)frame=requestAnimationFrame(t=>{frame=0;if(m.isMoving?.()&&t-lastPaint<32)return;lastPaint=t;paintNames()})}
  function paintNames(){
  canvas.hidden=!enabled;
  if(!enabled||!host.isConnected)return;
  const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
- const ratio=Math.min(2,window.devicePixelRatio||1),W=Math.round(w*ratio),H=Math.round(h*ratio);
+ const ratio=Math.min(m.isMoving?.()?1.25:2,window.devicePixelRatio||1),W=Math.round(w*ratio),H=Math.round(h*ratio);
  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
  pen.setTransform(ratio,0,0,ratio,0,0);pen.clearRect(0,0,w,h);
  const zoom=m.getZoom()+1,box=host.getBoundingClientRect(),taken=[];
@@ -166,7 +167,7 @@ const buildings=geo.features.filter(f=>f.geometry.type==='Polygon'&&(f.propertie
  }
 }
 
- const listeners=['move','resize','idle'];
+ const listeners=['move','moveend','resize','idle'];
  nameLayers.set(m,{buildings,refresh,show(on){enabled=on;canvas.hidden=!on;refresh()},highlight(b){target=b;refresh()}});
  host.append(canvas);host.classList.add('hwNamesOn');
  for(const event of listeners)m.on(event,refresh);
@@ -229,10 +230,13 @@ function bar(light){
  [['cmpdimension',light?'Open 3D':'Back to 2D'],['hudmenu','Search'],['cmpfit','Fit'],['cmpzout','&minus;','Zoom out'],['cmpzin','+','Zoom in']].map(([a,t,l])=>'<button type="button" data-a="'+a+'" aria-label="'+(l||t)+'" style="min-width:40px;min-height:40px;padding:4px 9px;border-radius:13px;background:#241c44;border:1px solid #9885c0;color:#ffdf93;font:bold 14px system-ui">'+t+'</button>').join('')+'</div>'
 }
 // The same geographic points and selection handlers drive both renderers.
+let cachedGeo;
 async function lightweight(opts){
- const res=await fetch('data/campus-osm.geojson');
- if(!res.ok)throw Error('Campus data unavailable');
- const geo=await res.json();
+ if(!cachedGeo)cachedGeo=fetch('data/campus-osm.geojson').then(res=>{
+   if(!res.ok)throw Error('Campus data unavailable');
+   return res.json()
+ }).catch(e=>{cachedGeo=null;throw e});
+ const geo=await cachedGeo;
  if(opts.cancelled())throw Error('Cancelled');
  const home={lat:5.3511,lng:100.53845},host=opts.container,C=document.createElement('canvas'),ctx=C.getContext('2d');
  C.style.cssText='position:absolute;inset:0;width:100%;height:100%;touch-action:none';
