@@ -9,7 +9,7 @@
 // 4 × carbohydrate + 9 × fat, and flagged when far off. The app labels the result an AI estimate from web sources,
 // never a measurement.
 //
-// The Gemini API key lives only here, as the Edge Function secret GEMINI_API_KEY (the same key and model as luna-chat).
+// The Gemini API key lives only here, as the Edge Function secret HW_GEMINI_FREE_KEY (the same key and model as luna-chat).
 // Signed-in players only: the platform checks the JWT (verify_jwt = true, supabase/config.toml) and this code checks it
 // again (signature against the project's JWKS, expiry, role "authenticated"). Nothing is stored; the log holds counts and
 // outcomes only, never the player's words.
@@ -19,14 +19,14 @@
 //     200 { unknown: true }                               the text is not a food or drink
 //     400 { error: 'bad' } · 401 { error: 'signin' } · 429 { error: 'limit', retry (s) } · 502 { error: 'ai' } · 503 { error: 'busy' | 'nokey' }
 //
-// Deploy: supabase functions deploy food-guess · Secret: GEMINI_API_KEY (already set for luna-chat)
+// Deploy: supabase functions deploy food-guess · Secret: HW_GEMINI_FREE_KEY (already set for luna-chat)
 
 const MODEL = 'gemini-3.5-flash-lite';                            // the same model as luna-chat and medius-chat
 const GENERATION = { temperature: 0.2, maxOutputTokens: 2000 };   // JSON is asked for in the prompt (search grounding and JSON mode do not mix on every model)
 const PER_HOUR = 40;                                              // searches per player per hour (this instance)
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
 
-const KEY = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+const KEY = (Deno.env.get('HW_GEMINI_FREE_KEY') || '').trim();
 const SB = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
 const PUB = (() => { try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default; } catch { return ''; } })() || Deno.env.get('SUPABASE_ANON_KEY') || '';
 

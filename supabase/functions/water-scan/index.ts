@@ -5,7 +5,7 @@
 // an estimated volume, a range and the reasoning (basis) for each. The app labels the result an estimate from a photo, never
 // a measurement, and logs nothing until the player confirms.
 //
-// The Gemini API key lives only here, as the Edge Function secret GEMINI_API_KEY (the same key and model as food-guess).
+// The Gemini API key lives only here, as the Edge Function secret HW_GEMINI_FREE_KEY (the same key and model as food-guess).
 // Signed-in players only: the platform checks the JWT (verify_jwt = true, supabase/config.toml) and this code checks it
 // again (signature against the project's JWKS, expiry, role "authenticated"). The photo is sent to Gemini and discarded:
 // nothing is stored, and the log holds counts and outcomes only, never the photo or any text read from it.
@@ -15,7 +15,7 @@
 //     200 { unknown: true }                               no drinkable container in the photo
 //     400 { error: 'bad' } · 401 { error: 'signin' } · 429 { error: 'limit', retry (s) } · 502 { error: 'ai' } · 503 { error: 'busy' | 'nokey' }
 //
-// Deploy: supabase functions deploy water-scan · Secret: GEMINI_API_KEY (already set for luna-chat and food-guess)
+// Deploy: supabase functions deploy water-scan · Secret: HW_GEMINI_FREE_KEY (already set for luna-chat and food-guess)
 
 const MODEL = 'gemini-3.5-flash-lite';                            // the same model as luna-chat, medius-chat and food-guess
 const GENERATION = { temperature: 0.2, maxOutputTokens: 1200 };
@@ -25,7 +25,7 @@ const MAX_ML = 1500;                                              // the same li
 const MAX_CONTAINERS = 8;
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
 
-const KEY = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+const KEY = (Deno.env.get('HW_GEMINI_FREE_KEY') || '').trim();
 const SB = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
 const PUB = (() => { try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default; } catch { return ''; } })() || Deno.env.get('SUPABASE_ANON_KEY') || '';
 

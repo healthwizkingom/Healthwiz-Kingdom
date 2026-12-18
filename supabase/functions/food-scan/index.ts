@@ -5,7 +5,7 @@ const PER_HOUR = 20;                                              // scans per p
 const MAX_IMAGE = 2_000_000;                                      // base64 characters (about 1.5 MB of photo)
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
 
-const KEY = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+const KEY = (Deno.env.get('HW_GEMINI_FREE_KEY') || '').trim();
 const SB = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
 const PUB = (() => { try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default; } catch { return ''; } })() || Deno.env.get('SUPABASE_ANON_KEY') || '';
 

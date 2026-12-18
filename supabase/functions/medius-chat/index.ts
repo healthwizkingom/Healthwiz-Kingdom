@@ -1,6 +1,6 @@
 // HealthWiz Kingdom: Medius's AI counsel (the Wizard's Counsel). Called by js/v6-counsel.js with the player's session.
 //
-// The Gemini API key lives only here, as the Edge Function secret GEMINI_API_KEY. The app never sees it.
+// The Gemini API key lives only here, as the Edge Function secret HW_GEMINI_FREE_KEY. The app never sees it.
 // Only signed-in players can call this: the platform checks the JWT (verify_jwt = true, supabase/config.toml), and this
 // code checks it again (signature against the project's JWKS, expiry, role "authenticated") before anything else.
 // Medius's persona and safety rules are set here, so the key cannot be used as a general chatbot.
@@ -13,14 +13,14 @@
 //     502 { error: 'ai' } · 503 { error: 'busy' | 'nokey' | 'setup' }
 //
 // Deploy (needs supabase/migrations/20261007000200_medius_usage.sql): supabase functions deploy medius-chat
-// Secret: supabase secrets set GEMINI_API_KEY=… (or Dashboard → Edge Functions → Secrets).
+// Secret: supabase secrets set HW_GEMINI_FREE_KEY=… (or Dashboard → Edge Functions → Secrets).
 
 const MODEL = 'gemini-3.5-flash-lite';                            // the one place the model is named
 const GENERATION = { temperature: 0.8, maxOutputTokens: 1024 };   // unchanged from the first Gemini version
 const HOUR_LIMIT = 30, DAY_LIMIT = 100;                           // messages per player: per hour, per 24 hours
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
 
-const KEY = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+const KEY = (Deno.env.get('HW_GEMINI_FREE_KEY') || '').trim();
 const SB = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
 const PUB = (() => { try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}').default; } catch { return ''; } })() || Deno.env.get('SUPABASE_ANON_KEY') || '';
 
@@ -138,7 +138,7 @@ Deno.serve(async req => {
   if (!n) { log({ out: 'setup' }); return json(503, { error: 'setup' }); }   // the limits SQL has not been run
   if (!n.ok) { log({ out: 'limit', scope: n.scope, hour: n.hour, day: n.day }); return json(429, { error: 'limit', scope: n.scope, retry: n.retry }); }
   const crisis = CRISIS.test(b.messages[b.messages.length - 1].content);
-  const g: any = await gemini(b.name, b.messages);
+  const g: any = await gemini('traveller', b.messages);
   log({ out: g.reply ? (g.blocked ? 'fallback' : 'ok') : g.error, hour: n.hour, day: n.day });
   if (g.reply) return json(200, { reply: g.reply, help: crisis || !!g.blocked });
   return json(g.error === 'busy' || g.error === 'nokey' ? 503 : 502, { error: g.error });
