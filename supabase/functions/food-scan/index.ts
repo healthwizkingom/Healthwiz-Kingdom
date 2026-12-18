@@ -111,16 +111,19 @@ export function shape(d: any) {
 async function gemini(b: { image: string, mime: string }) {
   const body = JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: 'user', parts: [{ text: 'Estimate the visible meal, item by item.' }, { inlineData: { mimeType: b.mime, data: b.image } }] }], generationConfig: GENERATION });
-  // One retry for temporary upstream failure, inside the app's 45 s deadline.
-  const send = (ms: number) => timed(GEMINI, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY }, body }, ms).catch(() => null);
-  const started = Date.now();
-  let r = await send(38000);
-  if (r?.status === 503 && Date.now() - started < 29000) {
-    await r.body?.cancel().catch(() => {});
-    await new Promise(resolve => setTimeout(resolve, 650 + Math.random() * 350));
-    r = await send(Math.max(1000,38000 - (Date.now() - started)));
+  // Retry transient overload only, keeping the whole scan inside the client's 45 s deadline.
+  const deadline=Date.now()+38000;
+  const send=()=>timed(GEMINI,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':KEY},body},Math.max(1,deadline-Date.now())).catch(()=>null);
+  let r=await send();
+  for(const base of [1500,4000]){
+    if(r?.status!==503)break;
+    const delay=Math.max(base+Math.random()*500,(Number(r.headers.get('Retry-After'))||0)*1000);
+    if(deadline-Date.now()<delay+6000)break;
+    await r.body?.cancel().catch(()=>{});
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    r=await send();
   }
-  if (r?.status === 503) return { error: 'busy', status: 503 };
+  if(r?.status===503)return {error:'busy',status:503,retry:Math.min(120,Math.max(15,Number(r.headers.get('Retry-After'))||15))};
   if (!r) return { error: 'ai', why: 'timeout' };
   if (r.status === 429) return { error: 'busy', status: 429 };
   if (!r.ok) {
@@ -151,6 +154,6 @@ Deno.serve(async req => {
   const g: any = await gemini(b);
   log({ out: g.out ? Object.keys(g.out)[0] : g.error, ...(g.out && g.out.result ? { n: g.out.result.items.length } : {}), ...(g.status ? { status: g.status } : {}), ...(g.why ? { why: g.why } : {}) });
   if (g.out) return json(200, g.out);
+  if (g.error==='busy') return json(503,{error:'busy',retry:g.retry||60});
   return json(g.error === 'busy' || g.error === 'nokey' ? 503 : 502, { error: g.error });
 });
-

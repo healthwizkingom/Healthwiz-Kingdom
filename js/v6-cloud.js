@@ -263,10 +263,14 @@ async function api(path,o){
  if(!aiPaths.has(path))return http(path,o);
  const age=Number(st.p?.age);
  if(!Number.isInteger(age)||age<18)throw fail('age','AI requires an adult profile.',403,{error:'age'});
- if(Date.now()<aiPause)throw fail('busy','AI is taking a short break.',503,{error:'busy'});
+ if(Date.now()<aiPause)throw fail('busy','AI is taking a short break.',503,{error:'busy',retry:Math.ceil((aiPause-Date.now())/1000)});
  try{return await http(path,o)}
  catch(e){
-   if(e.body?.error==='busy'||e.status===503&&e.body?.error!=='nokey')aiPause=Date.now()+60000;
+   if(e.body?.error==='busy'||e.status===503&&e.body?.error!=='nokey'){
+     const retry=Math.min(120,Math.max(1,Number(e.body?.retry)||60));
+     aiPause=Date.now()+retry*1000;
+     e.body={...e.body,retry};
+   }
    throw e
  }
 }

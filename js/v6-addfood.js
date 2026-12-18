@@ -187,14 +187,26 @@ const fxFor=(k,ms)=>{W.fx={k};clearTimeout(ft);ft=setTimeout(()=>{if(W.fx&&W.fx.
 /* ---------- the steps ---------- */
 // Only the resized JPEG lives in memory. Never put a picture in the food log or cloud save.
 let photo='',generation=0,preparing=false;
-function clearPhoto(){generation++;photo='';preparing=false}
+let retryAt=0,retryTimer,photoOwner=null;
+function secondsLeft(){return Math.max(0,Math.ceil((retryAt-Date.now())/1000))}
+function retryClock(){
+ clearTimeout(retryTimer);
+ if(!photo||W.step!=='photo'||W.busy)return;
+ if(photoOwner!==CL()?.who()){clearPhoto();W.err='';draw();return}
+ const btn=D.querySelector('#awscan [data-a=awsend]'),left=secondsLeft();
+ if(btn){btn.disabled=left>0;btn.textContent=left?'TRY AGAIN IN '+left+'s':'TRY AGAIN'}
+ if(left)retryTimer=setTimeout(retryClock,500);
+}
+function clearPhoto(){clearTimeout(retryTimer);retryAt=0;photoOwner=null;generation++;photo='';preparing=false}
 function bringScan(){D.getElementById('awscan')?.scrollIntoView({block:'start'})}
 function scanPane(){
+ if(photoOwner&&photoOwner!==CL()?.who()){clearPhoto();W.err=''}
+ const retryButton=retryAt?'<button type="button" data-a="awsend"'+(secondsLeft()?' disabled':'')+'>'+(secondsLeft()?'TRY AGAIN IN '+secondsLeft()+'s':'TRY AGAIN')+'</button>':'';
  const disabled=!signed()||!navigator.onLine;
  const hint=!signed()?'Sign in under Settings to scan. You can still use the canteen menu.':!navigator.onLine?'Offline. Search the canteen menu or enter a meal manually.':'Choose a clear photo of your plate, without people or personal details.';
  return '<section class="awscan" id="awscan" aria-label="Scan food"><h3>'+ico('camera')+' SCAN FOOD</h3>'
    +(W.busy?'<p role="status">Luke is checking the portions…</p>':preparing?'<p role="status">Preparing photo…</p>':photo?
-     '<img alt="Meal preview" src="'+photo+'"><p>18+ only. Keep faces and personal details out of the frame. Analyse sends this resized photo to Google Gemini via HealthWiz. Google may use it to improve its services. Only send food photos you have permission to share.</p><button type="button" data-a="awsend">ANALYSE PHOTO</button>':
+     '<img alt="Meal preview" src="'+photo+'"><p>18+ only. Keep faces and personal details out of the frame. Analyse sends this resized photo to Google Gemini via HealthWiz. Google may use it to improve its services. Only send food photos you have permission to share.</p>'+(retryButton||'<button type="button" data-a="awsend">ANALYSE PHOTO</button>')+'':
      '<p>'+hint+'</p>'+(disabled?'':'<div class="awsource"><button type="button" data-a="awcamera">Camera</button><button type="button" class="g" data-a="awgallery">Gallery</button></div><input hidden id="awcam" type="file" accept="image/*" capture="environment"><input hidden id="awfile" type="file" accept="image/*">'))
    +(W.err?'<p role="alert">'+esc(W.err)+'</p>':'')
    +'<button type="button" class="g" data-a="awmore">'+(W.busy?'Dismiss':'Back to food search')+'</button></section>';
@@ -221,9 +233,12 @@ D.addEventListener('change',async e=>{
  finally{if(url)URL.revokeObjectURL(url);if(ticket===generation){preparing=false;draw();bringScan()}}
 });
 acts.awsend=async()=>{
- if(W.busy||!photo||W.step!=='photo')return;
+ if(W.busy||!photo||W.step!=='photo'||secondsLeft())return;
  const uid=CL()?.who(),ticket=++generation;
- if(!uid||!navigator.onLine){clearPhoto();draw();return}
+ if(!uid||photoOwner&&uid!==photoOwner){clearPhoto();draw();return}
+ if(!navigator.onLine){W.err='Offline. Reconnect to retry.';draw();return}
+ let retain=false;
+ clearTimeout(retryTimer);retryAt=0;
  W.busy=1;W.err='';draw();
  try{
    const r=await CL().api('/functions/v1/food-scan',{method:'POST',body:{mime:'image/jpeg',image:photo.split(',')[1]},ms:45000});
@@ -236,11 +251,17 @@ acts.awsend=async()=>{
    }else throw Error();
  }catch(e){
    if(ticket!==generation)return;
-   W.err=e.body?.error==='age'?'AI scans are for adults (18+). Use the canteen menu or log by hand.':e.status===401?'Sign in again to scan.':e.status===429?'Scan limit reached. Try later or use the menu.':
-     e.status===503?'Scanner temporarily unavailable. Try again later or use the menu.':
+   if(uid!==CL()?.who()){reset();draw();return}
+   if(e.status===503&&e.body?.error!=='nokey'||e.code==='timeout'||e.code==='net'){
+     retain=true;photoOwner=uid;
+     const delay=Math.max(1,Math.min(120,Number(e.body?.retry)||(e.status===503?60:3)));
+     retryAt=Date.now()+delay*1000;
+     W.err=(e.status===503?'Scanner busy.':'Connection interrupted.')+' Keep this screen open to retry the same photo. Nothing has been logged.';
+   }else W.err=e.body?.error==='age'?'AI scans are for adults (18+). Use the canteen menu or log by hand.':e.status===401?'Sign in again to scan.':e.status===429?'Scan limit reached. Try later or use the menu.':
+     e.status===503?'Scanner setup needs attention. Use food search for now.':
      'Could not analyse this photo. Try a clearer picture or use food search.';
  }finally{
-   if(ticket===generation){clearPhoto();W.busy=0;draw();(D.getElementById('awcard')||D.getElementById('awscan'))?.scrollIntoView({block:'start'})}
+   if(ticket===generation){if(!retain)clearPhoto();W.busy=0;draw();if(retain)retryClock();(D.getElementById('awcard')||D.getElementById('awscan'))?.scrollIntoView({block:'start'})}
  }
 };
 HWEvents.on('page:viewed',e=>{if(e?.view!=='food'&&(W.step==='photo'||W.res?.photo||W.busy))reset()});
