@@ -227,7 +227,7 @@ html.hw-rm .cmplmk.new,html.hw-still .cmplmk.new{animation:none}
 `);
 function bar(light){
  return '<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;margin:6px 0">'+
- [['cmpdimension',light?'Open 3D':'Back to 2D'],['hudmenu','Search'],['cmpfit','Fit'],['cmpzout','&minus;','Zoom out'],['cmpzin','+','Zoom in']].map(([a,t,l])=>'<button type="button" data-a="'+a+'" aria-label="'+(l||t)+'" style="min-width:40px;min-height:40px;padding:4px 9px;border-radius:13px;background:#241c44;border:1px solid #9885c0;color:#ffdf93;font:bold 14px system-ui">'+t+'</button>').join('')+'</div>'
+ [['cmpdimension',light?'Open 3D':'Back to 2D'],['cmpme','Me','Find my location'],['cmpfit','Fit'],['cmpzout','&minus;','Zoom out'],['cmpzin','+','Zoom in']].map(([a,t,l])=>'<button type="button" data-a="'+a+'" aria-label="'+(l||t)+'" style="min-width:40px;min-height:40px;padding:4px 9px;border-radius:13px;background:#241c44;border:1px solid #9885c0;color:#ffdf93;font:bold 14px system-ui">'+t+'</button>').join('')+'</div>'
 }
 // The same geographic points and selection handlers drive both renderers.
 let cachedGeo;
@@ -262,6 +262,7 @@ function ground(){
  }
 }
 function visible(){return groups.filter(s=>{const [x,y]=at(s);return layers.stairs&&(!filter||filter.has(s.key))&&x>=0&&y>=0&&x<w&&y<h})}
+let visits=new Map();
 function paint(){
  ctx.fillStyle=mode==='fantasy'?'#b4d4b4':'#e3e9de';ctx.fillRect(0,0,w,h);ground();
  pins=[];for(let s of visible()){let [x,y]=at(s),p=pins.find(p=>Math.hypot(p.x-x,p.y-y)<33);
@@ -270,7 +271,10 @@ function paint(){
  for(let {x,y,a} of pins){ctx.save();ctx.translate(x,y);let active=a.some(g=>g.key===focus),count=a.reduce((n,g)=>n+g.items.length,0);
  ctx.fillStyle=active?'#ffcf69':'#31234f';ctx.strokeStyle=active?'#52266a':'white';ctx.lineWidth=2;ctx.shadowColor='#20163455';ctx.shadowBlur=5;
  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-12,-13);ctx.arc(0,-21,14,2.55,6.88);ctx.closePath();ctx.fill();ctx.stroke();ctx.shadowBlur=0;
- ctx.font=count>1?'bold 14px system-ui':'bold 19px system-ui';ctx.textAlign='center';ctx.fillStyle=active?'#311848':count>1?'white':'#ff88a5';ctx.fillText(count>1?count:'\u2665',0,-16);ctx.restore()}
+ ctx.font=count>1?'bold 14px system-ui':'bold 19px system-ui';ctx.textAlign='center';const s=a[0].items[0],tone={MILD:'#74efaf',MODERATE:'#ffda73',VIGOROUS:'#ff867f'}[s.appCategory];
+ ctx.fillStyle=active?'#311848':count>1?'white':tone||'#ff88a5';ctx.fillText(count>1?count:'\u2665',0,-16);
+ if(count===1&&visits.has(s.id)){ctx.fillStyle='#115447';ctx.beginPath();ctx.arc(11,-31,8,0,7);ctx.fill();ctx.fillStyle='white';ctx.font='bold 12px system-ui';ctx.fillText('✓',11,-27)}
+ ctx.restore()}
 }
 function zoom(d,x=w/2,y=h/2){let anchor=under(x,y);z=clamp(z+d,15,21);center=anchor;center=under(w-x,h-y);limit();draw()}
 let touches=new Map(),distance,moved=false,start;
@@ -314,7 +318,7 @@ C.onwheel=e=>{e.preventDefault();zoom(clamp(-e.deltaY/260,-1,1),...point(e))};
  if(cam?.c?.length===2&&Number.isFinite(cam.z))fly({lng:cam.c[0],lat:cam.c[1]},cam.z+1);else fit();
  const group=k=>groups.find(g=>g.key===k);
  return {map,ready:true,resize,zoom,fit,camera,
- only(keys){groups=HWCampus.points();filter=keys?new Set(keys):null;draw()},
+ only(keys){visits=HWCampusStairs.visits();groups=HWCampus.points();filter=keys?new Set(keys):null;draw()},
  select(k){focus=k;draw()},celebrate(k){focus=k;draw()},
  screenOf(k){const g=group(k);return g&&map.project([g.lng,g.lat])},
  flyToGroup(k){const g=group(k);if(g)fly(g,Math.max(z,19.5))},

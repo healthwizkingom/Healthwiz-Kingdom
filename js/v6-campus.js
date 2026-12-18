@@ -17,7 +17,7 @@ function points(){const G=new Map();R().filter(placed).forEach(s=>{const k=keyOf
 const unmapped=()=>R().filter(s=>!placed(s));
 
 /* ---------- state: kept for this tab (no position, no health data) ---------- */
-const VK='hw_obs_view',FILTERS=['all','MILD','MODERATE','VIGOROUS'];
+const VK='hw_obs_view',FILTERS=['all','MILD','MODERATE','VIGOROUS','near','seen'];
 const V={sid:null,grp:null,mode:'fantasy',cam:null,terr:false,bld:true,full:false,vw:false,tab:'list',f:'all',q:'',me:null,gps:'',err:'',fly:false,sky:'live',skyo:false};
 try{const o=JSON.parse(sessionStorage.getItem(VK)||'null');if(o&&typeof o==='object'){
   if(typeof o.sid==='string')V.sid=o.sid;if(typeof o.grp==='string')V.grp=o.grp;if(o.mode==='realistic')V.mode='realistic';
@@ -194,16 +194,19 @@ function preview(s){const full=HWCampusData.surveyPlan(s),steps=!full&&HWCampusD
     +'<details class="cmpvwmore"><summary>What is real in this model?</summary><ul>'+facts.map(t=>'<li>'+t+'</li>').join('')+'</ul></details></section>'}
 
 /* ---------- list ---------- */
-const FL={all:['All',()=>true],MILD:['Mild',s=>s.appCategory==='MILD'],MODERATE:['Moderate',s=>s.appCategory==='MODERATE'],VIGOROUS:['Vigorous',s=>s.appCategory==='VIGOROUS']};
+const nearBase=()=>here()||V.me;
+const away=s=>{const p=nearBase();return p&&placed(s)?dist(p.lat,p.lng,s.latitude,s.longitude):Infinity};
+let seenIds;
+const FL={near:['Nearby',placed],seen:['Visited',s=>seenIds?.has(s.id)],all:['All',()=>true],MILD:['Mild',s=>s.appCategory==='MILD'],MODERATE:['Moderate',s=>s.appCategory==='MODERATE'],VIGOROUS:['Vigorous',s=>s.appCategory==='VIGOROUS']};
 let FAC=null; // computed facts (nearest named OSM place, illustrative zone) once the map data is loaded
 const facts=s=>{if(!placed(s)||!window.HWObsMap||!window.HWObsMap.loaded)return null;FAC=FAC||{};const k=s.id+'@'+keyOf(s);return FAC[k]||(FAC[k]=window.HWObsMap.facts(s.longitude,s.latitude))};
 const hay=s=>{const f=facts(s);return(s.id+' '+s.name+' '+s.appFloorLabel+' '+(f&&f.near?f.near.name:'')+' '+(f&&f.zone?f.zone.name+' '+f.zone.region:'')).toLowerCase()};
 // easiest first (owner's request, 2026-10-29): Mild, Moderate, Vigorous, then by angle; the stairs added later (ST01, ST33–ST37) take their place
 const byEase=(a,b)=>(CK[a.appCategory]||9)-(CK[b.appCategory]||9)||(a.estimatedAngle-b.estimatedAngle)||a.id.localeCompare(b.id);
-function shown(){const fn=FL[V.f][1],q=V.q.trim().toLowerCase();return R().filter(fn).filter(s=>!q||q.split(/\s+/).every(w=>hay(s).indexOf(w)>=0)).sort(byEase)}
+function shown(){seenIds=HWCampusStairs.visits();const fn=FL[V.f][1],q=V.q.trim().toLowerCase();return R().filter(fn).filter(s=>!q||q.split(/\s+/).every(w=>hay(s).indexOf(w)>=0)).sort(V.f==='near'?(a,b)=>away(a)-away(b)||byEase(a,b):byEase)}
 const dot=s=>placed(s)?'<span class="cmpdot c'+CK[s.appCategory]+'" aria-hidden="true">'+CK[s.appCategory]+'</span>':'<span class="cmpdot nol" aria-hidden="true">?</span>';
 function items(L){const visits=HWCampusStairs.visits();return L.length?L.map(s=>'<li><button type="button" class="g cmpitem" data-a="cmppick" data-id="'+s.id+'"'+(V.sid===s.id?' aria-current="true"':'')+'>'+dot(s)
-    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b>'+HWCampusStairs.badge(visits.get(s.id))+'<span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
+    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b>'+(V.f==='near'&&isFinite(away(s))?'<span>'+fmtD(away(s))+'</span>':'')+HWCampusStairs.badge(visits.get(s.id))+'<span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
     +(!placed(s)?'<span>Not on the map</span>':'')+'</span></button></li>').join('')
   :'<li class="mut">No staircase matches. Try another word or filter.</li>'}
 const countTxt=L=>L.length===R().length?R().length+' staircases':'Showing '+L.length+' of '+R().length;
@@ -211,7 +214,7 @@ function listPane(){const L=shown(),u=unmapped().length;
   // the search sits on the map; without the map (opened from the file, no WebGL, or the map failed) it stays here
   const box=why()||M.st==='error'?'<div class="cmpsearch"><label for="cmpq" class="cmpvh">Search staircases</label><input id="cmpq" type="search" value="'+esc(V.q)+'" placeholder="Search by name, ID or building (e.g. ST14, Kenanga)" autocomplete="off">'
     +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')+'</div>'
-    :'<p class="mut cmpsmall">'+ico('map')+' To find one quickly, open the HealthWiz button on the map and search: only the matching staircases stay on it.</p>';
+    :'<p class="mut cmpsmall">'+ico('map')+' Filter pins or pick a staircase to log a climb.</p>';
   const cur=V.sid&&rec(V.sid);
   return '<h3 class="cmplh">'+ico('stairs')+' All staircases</h3>'+(cur?'<div class="row cmpact"><button type="button" class="g" data-a="cmptab" data-t="det">BACK TO '+esc(cur.id)+' DETAILS</button></div>':'')+box
     +'<div class="cmpfilters" role="group" aria-label="Filter">'+FILTERS.map(k=>'<button type="button" class="g cmpf" data-a="cmpfilt" data-f="'+k+'" aria-pressed="'+(V.f===k)+'">'+FL[k][0]+' <span>'+R().filter(FL[k][1]).length+'</span></button>').join('')+'</div>'
@@ -315,12 +318,12 @@ function findRes(){const q=V.q.trim(),L=q?shown():[];if(!q)return '';
   const b=HWCampusMagic.buildingResults(q);return b+(L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
     +(L.length>FINDN?'<li class="cmpfmore">'+(L.length-FINDN)+' more: type more of the name</li>':'')
     :b?'':'<li class="cmpfmore">No staircase matches.</li>')}
-function finder(){return '<div class="cmpfind" role="search"><label for="cmpfind" class="cmpvh">Find a staircase on the map</label>'
-  +'<input id="cmpfind" type="search" value="'+esc(V.q)+'" placeholder="Find a staircase: name, ID, building" autocomplete="off" aria-controls="cmpfindres">'
+function finder(id='cmpfind',results='cmpfindres'){return '<div class="cmpfind" role="search"><label for="' + id + '" class="cmpvh">Find a staircase on the map</label>'
+  +'<input id="' + id + '" type="search" value="'+esc(V.q)+'" placeholder="Search buildings or stairs" autocomplete="off" aria-controls="' + results + '">'
   +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')
-  +'<ul class="cmpfres" id="cmpfindres" aria-live="polite">'+findRes()+'</ul></div>'}
+  +'<ul class="cmpfres" id="' + results + '" aria-live="polite">'+findRes()+'</ul></div>'}
 /** The map shows only the markers the search matches. */
-function filterMap(){if(!M.ctl||!M.ctl.ready||!M.ctl.only)return;const q=V.q.trim();if(!q){M.ctl.only(null);return}
+function filterMap(){if(!M.ctl||!M.ctl.ready||!M.ctl.only)return;const q=V.q.trim();if(!q&&V.f==='all'){M.ctl.only(null);return}
   const ids=new Set(shown().filter(placed).map(s=>s.id));M.ctl.only(points().filter(g=>g.items.some(s=>ids.has(s.id))).map(g=>g.key))}
 const nearTxt=(lat,lng,acc)=>{const n=points().map(g=>({g,d:dist(lat,lng,g.lat,g.lng)})).sort((a,b)=>a.d-b.d)[0];
   return n?'<p class="cmpyou" id="cmpnear">The nearest mapped staircase is <b>'+esc(n.g.items[0].name)+'</b>, about '+fmtD(n.d)+' away'+(acc?' (± '+Math.round(acc)+' m)':'')+'. Your position is used on this screen only: it is not saved or sent.</p>':''};
@@ -356,8 +359,8 @@ function page(){
   if(worldView){Promise.resolve().then(()=>{HWWorldStairs.mount(loadModule,keep);mount3d()});return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
   Promise.resolve().then(()=>{mount();mount3d()});
   return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'">'
-    +(!why()?HWCampusStairs.nav(false)+HWCampusMagic.bar(light):'')
-    +'<p class="mut cmpsmall">Tap a number to see nearby stairs. Tap a heart to log a climb.</p>'
+    +(!why()?HWCampusStairs.nav(false)+'<div class="trail-search">'+finder('trailfind','trailresults')+'</div>'+HWCampusMagic.bar(light):'')
+    +'<p class="mut cmpsmall">Tap a number to zoom or a heart to log.</p>'
     +(!light?'<div class="row"><span class="mut">'+(smooth3D?'Smooth 3D · simpler scenery':'Detailed 3D · more scenery')+'</span><button type="button" class="g" data-a="cmpquality">'+(smooth3D?'Use detailed 3D':'Use smooth 3D')+'</button></div>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
@@ -377,7 +380,7 @@ const toDet=()=>{const e=D0.querySelector('#cmpdet .cmph');if(e)e.focus({prevent
 /** One path for every way of choosing a staircase: a marker, the list, a link in the details, focus(). */
 function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid=id;V.grp=null;V.tab='det';V.vw=!light;V.fly=placed(s)&&from!=='restore';V.pop=fresh;if(from==='find')V.q='';if(fresh&&onMap())HWCampusHud.setSize('peek');if(typeof HWStairs!=='undefined')HWStairs.choose(id);
   // a heart tapped on the map, or picked in the search on the map: the stop's disc zooms out of it (js/v6-campus-stop.js)
-  const stop=(from==='map'||from==='find')&&placed(s)&&M.st==='ready'&&typeof HWCampusStop!=='undefined';keep();V.pop=false;if(stop)HWCampusStop.open(id);else if(from!=='map'){if(onMap()){const e=$id('cmpstage');if(e)e.scrollIntoView({block:'nearest'})}toDet()}}
+  const stop=(from==='map'||from==='find')&&placed(s)&&M.st==='ready'&&typeof HWCampusStop!=='undefined';if(stop)V.tab='list';keep();V.pop=false;if(stop)HWCampusStop.open(id);else if(from!=='map'){if(onMap()){const e=$id('cmpstage');if(e)e.scrollIntoView({block:'nearest'})}toDet()}}
 // a GPS check-in (js/v6-gps.js) found the staircase the player is at: it becomes the selection, its Details open
 HWEvents.on('activity:checkin',e=>{if(!e||!rec(e.sid))return;V.sid=e.sid;V.grp=null;V.tab='det';V.fly=placed(rec(e.sid));persist();if(S.v==='campus')setTimeout(()=>{if(S.v==='campus')keep()},0)});
 function pickGroup(key){if(!points().some(g=>g.key===key))return;V.grp=key;V.sid=null;V.tab='det';V.fly=false;keep();toDet()}
@@ -388,10 +391,10 @@ acts.cmpdimension=()=>{if(light&&!hasGL())return toast('3D needs WebGL. You can 
 acts.cmpworld=()=>{if(why())return;if(!hasGL())return toast('Worldwide needs WebGL.');HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
 acts.cmpkmku=()=>{unmount3d();HWWorldStairs.destroy();worldView=false;keep()};
 acts.cmpgo=()=>go('campus');
-acts.cmppick=d=>worldView?HWWorldStairs.pickCampus(d.id):pick(d.id,d.from==='find'?'find':'list');
+acts.cmppick=d=>worldView?HWWorldStairs.pickCampus(d.id):pick(d.id,'find');
 acts.cmptab=d=>{if(worldView)return HWWorldStairs.closeSheet();V.tab=d.t==='det'?'det':'list';keep();if(V.tab==='list'&&onMap()){const e=$id('cmppane');if(e)e.scrollIntoView({block:'start'})}};
 acts.hudsheetopen=()=>openSheet(null,'half');
-acts.cmpfilt=d=>{if(FILTERS.indexOf(d.f)<0)return;V.f=d.f;keep()};
+acts.cmpfilt=d=>{if(FILTERS.indexOf(d.f)<0)return;V.f=d.f;if(V.f==='near'&&!nearBase()){locate();return}keep()};
 acts.cmpqx=()=>{V.q='';keep();const q=$id('cmpq');if(q)q.focus()};
 acts.cmpclear=()=>{V.sid=V.grp=null;V.tab='list';keep()};
 acts.cmpstair=d=>{if(!rec(d.id))return;pick(d.id,'list');const l=$id('cmplog');if(l)l.scrollIntoView({block:'start'})};
@@ -416,19 +419,19 @@ acts.cmpvwc=d=>{const c=P3.ctl;if(!c)return;const v=d.v;if(v==='left')c.rotateBy
 acts.cmpvwshape=d=>{if(P3.ctl&&SHAPES.some(x=>x[0]===d.shape)){P3.ctl.setShape(d.shape);paintShapes()}};
 acts.cmpforget=()=>{V.me=null;V.err='';if(M.ctl)M.ctl.me(null);keep()};
 // the search filters the list in place, so typing keeps the focus
-D0.addEventListener('input',e=>{if(!e.target||(e.target.id!=='cmpq'&&e.target.id!=='cmpfind'))return;V.q=e.target.value.slice(0,80);persist();const L=shown(),l=$id('cmplist'),c=$id('cmpcount'),r=$id('cmpfindres');
-  if(l)l.innerHTML=items(L);if(c)c.textContent=countTxt(L);if(r)r.innerHTML=findRes();filterMap()});
+D0.addEventListener('input',e=>{if(!e.target||(e.target.id!=='cmpq'&&e.target.id!=='cmpfind'&&e.target.id!=='trailfind'))return;V.q=e.target.value.slice(0,80);persist();const L=shown(),l=$id('cmplist'),c=$id('cmpcount'),r=$id('cmpfindres');
+  if(l)l.innerHTML=items(L);if(c)c.textContent=countTxt(L);if(r)r.innerHTML=findRes();const out=$id('trailresults');if(out)out.innerHTML=findRes();for(const k of ['cmpq','cmpfind','trailfind'])if($id(k)&&$id(k)!==e.target)$id(k).value=V.q;filterMap()});
 // Enter in the search on the map picks the first match
-D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||e.target.id!=='cmpfind')return;const b=$id('cmpfindres')?.querySelector('[data-a=cmpbuilding]');if(b){e.preventDefault();b.click();return}const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
+D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||!['trailfind','cmpfind'].includes(e.target.id))return;const b=$id(e.target.id==='trailfind'?'trailresults':'cmpfindres')?.querySelector('[data-a=cmpbuilding]');if(b){e.preventDefault();b.click();return}const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
 // One GPS reading.
 function locate(){const g=navigator.geolocation;V.err='';
-  const fail=m=>{V.gps='';V.err=m;if(S.v==='campus')keep()};
+  const fail=m=>{V.gps='';if(V.f==='near')V.f='all';V.err=m;if(S.v==='campus')keep()};
   if(!window.isSecureContext)return fail('Location needs a secure (https) page.');
   if(!g)return fail('This browser cannot share a location.');
   V.gps='wait';keep();
   g.getCurrentPosition(p=>{V.gps='';const c=p.coords;V.me={lat:c.latitude,lng:c.longitude,acc:c.accuracy||0};
       const P=points(),near=P.map(q=>({q,d:dist(V.me.lat,V.me.lng,q.lat,q.lng)})).sort((a,b)=>a.d-b.d)[0];
-      if(near&&near.d<1500){V.sid=near.q.items[0].id;V.grp=null;V.tab='det';V.fly=true}
+      if(V.f!=='near'&&near&&near.d<1500){V.sid=near.q.items[0].id;V.grp=null;V.tab='det';V.fly=true}
       if(M.ctl&&M.ctl.ready){if(M.ctl.near(V.me.lng,V.me.lat))M.ctl.me({lng:V.me.lng,lat:V.me.lat,accuracy:V.me.acc});else M.ctl.me(null)}
       if(S.v==='campus')keep()},
     e=>fail(e&&e.code===1?'Location permission is off for HealthWiz.':e&&e.code===3?'Finding your position took too long.':'Your position is not available right now.'),

@@ -42,18 +42,18 @@ function record(id){
 }
 function nav(world){
   const tab=(active,action,label)=>'<button type="button" class="g cmpf" aria-pressed="'+active+'" '+(active?'disabled':'data-a="'+action+'"')+'>'+label+'</button>';
-  return '<div class="trail-nav cmpfilters" role="group" aria-label="Explore maps">'+tab(!world,'cmpkmku',world?'Return to KMKU':'KMKU campus')+tab(world,'cmpworld','Explore world stairs')
-    +(world?'<button type="button" class="g cmpf" data-a="trailquest">Adventure</button>':'')
-    +'<button type="button" class="g cmpf" data-a="trailhistory">'+ico('stairs')+' My stairs</button></div>';
+  return '<div class="trail-nav cmpfilters" role="group" aria-label="Explore maps">'+tab(!world,'cmpkmku','Campus')+tab(world,'cmpworld','Worldwide')
+    +'<button type="button" class="g cmpf" data-a="trailhistory">My Activity</button></div>';
 }
 acts.trailquest=()=>{
   const panel=$id('world-quest')?.closest('details');if(!panel)return;
-  panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
+  $id('world-tools').open=true;panel.open=true;panel.querySelector('summary').focus({preventScroll:true});panel.scrollIntoView({block:'nearest'});
 };
 acts.trailhistory=()=>{if(!open){openNow();redraw()}reveal('stairs');focusBtn()};
 acts.trailjump=d=>{
   if(!['stlog','sthrg','ststudy','world-stage','cmpstage'].includes(d.target))return;
   const target=d.target==='cmpstage'?($id('world-stage')||$id('cmpstage')):$id(d.target);if(!target)return;
+  if(d.target==='sthrg')target.closest('details').open=true;
   if(d.target==='ststudy')target.querySelector('details').open=true;
   target.tabIndex=-1;target.focus({preventScroll:true});reveal(d.target);
 };
@@ -68,7 +68,7 @@ function summary(){const d=today(),R=rng(7),n=sp(d),k=(typeof HWStairs!=='undefi
 function html(){
   const body=open?shortcuts()+pages.stair():'',help=open&&typeof HWHall!=='undefined'?HWHall.panel('stair'):'',q=open&&typeof HWHall!=='undefined'?'<button type="button" class="g sm hwq stsecq" data-a="hwq" data-k="stair" aria-expanded="false" aria-controls="hwh3" aria-label="What is this section for?">?</button>':'';
   return '<section class="stsec" id="stairs" aria-labelledby="stsec-t"><div class="pxp pxn stsech"><h2 class="pxh" id="stsec-t"><button type="button" class="stsecb" id="stsec-btn" data-a="stsec" aria-expanded="'+open+'" aria-controls="stsec-body">'
-    +ico('stairs',2)+'<span class="stsect"><b>Stairs</b><small>'+(typeof HWHall!=='undefined'?'ENTERED BY YOU · ':'')+summary()+'</small></span><span class="stsecv" aria-hidden="true"></span></button>'+(typeof HWLuke!=='undefined'?HWLuke.btn('stair'):'')+q+'</h2></div>'
+    +ico('stairs',2)+'<span class="stsect"><b>My Activity</b><small>'+(typeof HWHall!=='undefined'?'ENTERED BY YOU · ':'')+summary()+'</small></span><span class="stsecv" aria-hidden="true"></span></button>'+(typeof HWLuke!=='undefined'?HWLuke.btn('stair'):'')+q+'</h2></div>'
     +'<div id="stsec-body"'+(open?'':' hidden')+'>'+help+body+'</div></section>'}
 
 const redraw=()=>{const y=window.scrollY;render();window.scrollTo(0,y)};
@@ -142,4 +142,124 @@ HWUI.css('campusstairs',`
 }
 #stsec-body[hidden]{display:none}
 `);
-return{html,reveal,visits,badge,record,nav,get open(){return open}}})();
+let period='All',source='All',limit=10;
+function activity(card){
+ const days=rng(7).slice().sort(),sessions=HWStairs.all(),totals=days.map(d=>sessions.reduce((n,r)=>n+(r.d===d?r.total:0),0));
+ const graph=totals.map((v,i)=>'<div><b>'+v+'</b><i style="height:'+Math.max(2,56*v/Math.max(1,...totals))+'px"></i><small>'+days[i].slice(5).replace('-','/')+'</small></div>').join('');
+ const chips=(k,items,v)=>'<div class="cmpfilters" role="group" aria-label="'+k+'">'+items.map(x=>'<button type="button" class="g cmpf" data-a="trailfilter" data-k="'+k+'" data-val="'+x+'" aria-pressed="'+(v===x)+'">'+x+'</button>').join('')+'</div>';
+ const L=sessions.filter(r=>(period==='All'||(period==='Today'?r.d===today():days.includes(r.d)))&&(source==='All'||(source==='Workout'?r.kind==='workout':source==='Community'?r.sid?.startsWith('shared:'):r.sid&&!r.sid.startsWith('shared:')))).reverse().sort((a,b)=>(b.d+b.t).localeCompare(a.d+a.t));
+ return '<div class="card" id="stlog"><h3>'+ico('stairs')+' My Activity</h3><strong>'+totals.reduce((a,b)=>a+b,0)+' steps · Last 7 days</strong><div class="trail-bars">'+graph+'</div>'+chips('Period',['Today','7 days','All'],period)+chips('Sessions',['All','Campus','Community','Workout'],source)+'<p role="status">'+(L.length?Math.min(limit,L.length)+' of '+L.length+' sessions':'No climbs for these filters.')+'</p>'+L.slice(0,limit).map(card).join('')+(limit<L.length?'<button data-a="trailmore">Load more</button>':'')+'</div>';
+}
+function refreshHistory(more){
+ const old=$id('stlog');if(!old)return;
+ const y=scrollY;old.outerHTML=activity(HWStairs.sessionCard);
+ if(more)scrollTo(0,y);
+ else $id('stlog').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+}
+acts.trailfilter=d=>{if(d.k==='Period')period=d.val;else source=d.val;limit=10;refreshHistory(false)};
+acts.trailmore=()=>{limit+=10;refreshHistory(true)};
+
+function wizard(el,result,distance,resultsFor,pinCoordinates){function advance(step){
+    const form=el('submit');if(!form)return;
+    const current=Number(form.dataset.step);
+    if(current<step){
+      for(const field of form.querySelectorAll('section[data-step="'+current+'"] input')){
+        if(!field.validity.valid){
+          const d=field.closest('details');if(d)d.open=true;
+          field.reportValidity();return;
+        }
+      }
+      if(current===2&&form.elements.name.value.trim().length<3){result('submit-result','Enter a name of at least three characters.');return}
+    }
+    const v=Object.fromEntries(new FormData(form));
+    if(step===3){
+      const nearby=[...resultsFor(),...HWCampus.points()].find(r=>!r.summary&&distance(r,{lat:+v.lat,lng:+v.lng})<12);
+      el('review').textContent=[v.name.trim(),v.lat+', '+v.lng,(v.steps?v.steps+' steps':'Steps unknown')+' · '+(v.intensity||'Unrated'),v.angle?v.angle+'°':'',v.notes,v.camera?.name||v.picture?.name||'No photo',nearby?'Possible duplicate within 12 m. Check the existing pin first.':''].filter(Boolean).join('\n');
+    }
+    result('submit-result','');
+    form.dataset.step=String(step);
+    form.querySelectorAll('section[data-step]').forEach(s=>s.hidden=Number(s.dataset.step)!==step);
+    el('progress').textContent=step+' of 3 · '+['Location','Stair details','Review'][step-1];
+    el('submit-panel').scrollIntoView({block:'start'});
+  }
+  acts.worldnext=()=>advance(2);
+  acts.worldback=()=>advance(1);
+  acts.worldreview=()=>advance(3);
+  acts.worldeditdetails=()=>advance(2);
+  acts.worldgpspin=()=>{
+    const f=el('submit'),fail=()=>{if(f.isConnected)result('submit-result','GPS unavailable. Choose on map or type coordinates.')};
+    if(!navigator.geolocation)return fail();
+    const before=[f.elements.lat.value,f.elements.lng.value].join();
+    result('submit-result','Finding your location…');
+    navigator.geolocation.getCurrentPosition(({coords:c})=>{
+      if(!f.isConnected||f.dataset.step!=='1'||before!==[f.elements.lat.value,f.elements.lng.value].join())return;
+      pinCoordinates({lat:c.latitude,lng:c.longitude});
+      result('submit-result','GPS accuracy ±'+Math.round(c.accuracy)+' m. Check the entrance before continuing.');
+    },fail,{enableHighAccuracy:true,timeout:10000});
+  };
+
+return advance}
+HWUI.css('trail3',`
+.cmpcard .trail-nav.cmpfilters,.world-stairs.cmpcard .trail-nav.cmpfilters,.cmpcard .trail-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 0 8px}
+.cmpcard .trail-nav button.cmpf,.cmpcard .trail-tabs button{font:700 clamp(12px,3vw,15px)/1.25 system-ui;min-height:44px;padding:5px 1px;margin:0;overflow-wrap:anywhere;min-width:0}
+.trail-search .cmpfind{position:relative;inset:auto;width:100%;--panel:#171332;--ink:white;--line:#8e82ba;--mut:#ded9ff}
+.trail-search .cmpfind input{font-size:16px}
+.trail-search .cmpfres{position:absolute;width:100%}
+#cmpstage:not(.cmpfull),#world-stage:not(.cmpfull){height:clamp(384px,65dvh,740px)}
+#cmpstop{inset:auto 0 0;display:grid;grid-template-columns:64px 1fr;grid-template-rows:auto auto auto;justify-items:stretch;align-items:center;max-height:96%;overflow:auto;overscroll-behavior:contain;gap:8px;background:linear-gradient(145deg,#322757,#15132e 65%);border:1px solid #9884ce;border-top:3px solid var(--mc);border-radius:20px 20px 0 0;box-shadow:0 -8px 28px #08041c77;color:white;padding:12px;z-index:30}
+#cmpstop *{animation:none!important}
+#cmpstop .cmpdisc{grid-area:1/1;width:64px;height:64px;box-shadow:none;padding:2px}
+#cmpstop .cmpstoph{grid-area:1/2;text-align:left;padding:0 36px 0 0;touch-action:none;overflow-wrap:anywhere;line-height:1.2}
+#cmpstop .cmpstoph small{display:block;margin-top:3px}
+#cmpstop .cmpstopbg,#cmpstop .cmpdiscr,#cmpstop .cmpphoto span,#cmpstop .cmpphoto small{display:none}
+#cmpstop .cmpstopx{top:6px;right:4px}
+#cmpstop .cmpstopa,#cmpstop .trail-quick{grid-column:1/-1}
+#cmpstop .trail-quick{display:grid;gap:6px}
+#cmpstop button:not(.cmpstopx),#cmpstop input{font:700 14px/1.25 system-ui;margin:0;min-height:42px;min-width:0;padding:5px;border-radius:11px}
+#cmpstop .g,#cmpstop input{background:#322958;border:1px solid #9184c3;color:#fff}
+#cmpstop .trail-quick [aria-pressed=true],#cmpstop [data-a=trailconfirm],.trail-nav.cmpfilters button.cmpf[disabled]{background:linear-gradient(#ffeba5,#efbc49);color:#291931;border-color:#f9d977;text-shadow:none}
+#cmpstop .trail-count{display:grid;grid-template-columns:minmax(0,1fr) minmax(138px,1.4fr);gap:7px}
+#cmpstop label{font:600 13px/1.55 system-ui;margin:0;color:white;min-width:0}
+.trail-count span{display:grid;grid-template-columns:42px 1fr 42px;gap:3px}
+#cmpstop input{width:100%;text-align:center;font-size:16px}
+.trail-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+#cmpstop .cmpstopa button{flex:auto;font-size:12px}
+#cmpstop.expanded{height:96%}
+@media(min-width:760px){#cmpstop{inset:8px 8px 8px auto;width:min(360px,95%);border-radius:18px;align-content:center}}
+.trail-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:end;text-align:center;gap:3px;margin:14px 0;color:#fff;font:12px system-ui}
+.trail-bars i{display:block;width:60%;background:linear-gradient(#ffe794,#e69b36);margin:5px auto;border-radius:5px 5px 1px 1px}
+.trail-bars b{display:block;overflow-wrap:anywhere}
+.trail-heart summary,#world-tools>summary{font-weight:bold;padding:12px;cursor:pointer}
+#world-submit [hidden],#world-catalog [hidden]{display:none!important}
+#world-review{white-space:pre-line;overflow-wrap:anywhere;padding:14px;background:#171332;color:white;border-radius:14px}
+#world-catalog article img{width:54px;height:54px;object-fit:cover;float:left;border-radius:12px;margin-right:10px}
+#world-catalog article{display:flow-root}
+#world-catalog select{min-width:0;max-width:100%}
+#world-directory-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;margin:5px 0}
+#world-directory-search>*{margin:0;min-width:0;font-size:14px}
+#world-catalog .row>*{flex:1 1 90px}
+#world-submit section>button{margin:6px 4px 6px 0}
+#world-progress{font-weight:700;color:#ffdf93}
+#world-submit-panel{scroll-margin-top:15px}
+@media(min-width:900px){.world-stairs #world-directory-search{width:48%;margin-left:auto}.world-stairs .world-info:has(+ #world-place-results:empty){float:left;width:49%}.world-toolbar{clear:both}}
+.world-stairs.cmpcard .world-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(80px,1fr);gap:4px}
+.world-stairs.cmpcard .world-view-actions{display:block}
+.world-stairs .world-quick-actions button,.world-stairs .world-modes button{font-size:12px;padding:3px 1px}
+.world-stairs .world-info{margin:5px 0}
+.world-stairs #world-place input,#world-directory-search input,#trailfind{padding:8px 10px;font:16px system-ui;color:white;background:#14132d;border:1px solid #9387bb}
+.world-stairs #world-place input::placeholder,#world-directory-search input::placeholder,#trailfind::placeholder{color:#c9c6e0}
+#world-directory-search button,#world-place button{width:76px;font:600 14px system-ui;padding:5px}
+#world-submit [data-a=worldnext],#world-submit [data-a=worldreview]{background:#ffce66;color:#241734}
+#cmpstop .cmpstoph small{opacity:1;color:#f2eafa}
+#cmpcard .cmpwrap .cmppanel .cmpitem{min-height:48px}
+#cmpcard .trail-search .cmpfres{z-index:20}
+#cmpstop .trail-count input{appearance:textfield}
+#cmpstop input::-webkit-inner-spin-button{appearance:none}
+#world-tools .world-weather{padding:8px 0}
+.cmpstage:has(#cmpstop) .cmppill{display:none}
+.cmpcard .trail-nav{scroll-margin-top:56px}
+#cmpstop .trail-quick small{font-size:13px;color:#dedaf0}
+#cmpstop .trail-quick button[data-a=trailconfirm]{font-size:15px;min-height:46px}
+#cmpstop .cmpstopa button{font-size:13px}
+`);
+return{wizard,distanceLabel:m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km',activity,html,reveal,visits,badge,record,nav,get open(){return open}}})();

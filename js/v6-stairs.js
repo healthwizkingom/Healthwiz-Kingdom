@@ -347,10 +347,7 @@ function sessCard(s){const w=s.kind==='workout',mx=Math.max(s.hrB||0,s.hrA||0,1)
     +(()=>{const v=s.kind==='workout'&&s.dur?projectVO2(s):null;return v&&!v.valid?HWCalcX.invalid(+s.hrB,+s.hrA,1):v?'<p class="mut">Project method '+HWHelp.btn('sp-'+s.id,'Our project\'s method (estimate)','<p>'+vo2Txt(v)+'</p><p>Energy released ≈ <b>'+kjTxt(v)+'</b></p>'+HWCalcX.project(v,+s.hrB,+s.hrA,(profile()||{w:+st.p.w}).w),{label:'About our project\'s method',ev:'project'})+'</p>':''})()
     +(s.hrHi||s.hrAv||s.hrLo?'<p class="mut">Climb: '+(s.hrLo||'–')+' / '+(s.hrAv||'–')+' / '+(s.hrHi||'–')+' BPM <small>(low / avg / high)</small>'+(s.dev&&s.dev.c?' '+ico('watch',{label:'recorded by your watch'}):'')+(s.hrPct?' · peak ≈'+Math.round(s.hrPct)+'% of est. max <small>(rough)</small>':'')+'</p>':'')
     +'</div><div class="stsa"><button class="sm g" aria-label="Edit" data-a="edit" data-id="'+esc(s.id)+'">✏️</button><button class="sm g" aria-label="Delete" data-a="del" data-id="'+esc(s.id)+'">🗑️</button></div></div>'}
-function chronicle(){const L=all().slice(-10).reverse();
-  return '<div class="card" id="stlog"><h3>'+ico('scroll')+' SESSION CHRONICLE</h3><p class="mut">Every stair session in one place: GPS check-ins, climbs logged by hand and workouts.</p>'
-    +(L.length?L.map(sessCard).join(''):'<p class="mut">No sessions yet.</p>')+'</div>'}
-
+function chronicle(){return HWCampusStairs.activity(sessCard)}
 /** The GPS check-in card (it finds the nearest stairway itself, so it also works before a staircase is picked). */
 function gpsCard(){const g=typeof HWGps!=='undefined'?HWGps.card():'';return g?'<div class="card" id="v6gps">'+g+'</div>':''}
 /** The logging forms for one staircase (or none yet), shown in the Observatory's Details: the two halves (casual climb with GPS check-in
@@ -365,8 +362,7 @@ function logPanel(id,only,stop){sharedStop=stop||null;pick=sharedStop?.id||(id&&
     :workout())}
 // the Stairs section under the Observatory: the history and the study (logging is in the Observatory's Details)
 pages.stair=()=>{Promise.resolve().then(watch);
-  return hud()+'<p class="stnote" id="st-where">'+ico('map')+' To log a climb or a workout, pick a staircase on the map above: its <b>Details</b> have GPS check-in, LOG A CLIMB BY HAND and WORKOUT & HEART.</p>'
-    +chart()+study()+chronicle()};
+  return hud()+chronicle()+'<details class="trail-heart"><summary>Heart rate trends</summary>'+chart()+'</details>'+study()};
 // the old Pulse page now opens the Workout section (see go below); this keeps a direct call safe
 pages.pulse=()=>pages.stair();
 
@@ -517,4 +513,4 @@ HWEvents.on('data:reset',()=>{pick=null;W=W0();try{sessionStorage.removeItem(DK)
 DIS.stair=DIS.pulse='General exercise pacing aid, not medical treatment. Heart rates are the numbers you counted and entered, steady readings from your own heart-rate device, or camera estimates, that you chose to use; the trace is a picture, not an ECG, and nothing here is a diagnosis. Calorie numbers are estimates. Stop and get medical help for dizziness, chest pain, faintness or severe breathlessness.';
 
 // the styles are in v6-stairs-css.js (kept apart so each file stays under the 64 KB limit of tests/00-fidelity)
-return{session,all,record,fill,arrive,leave,logPanel,gpsCard,get half(){return half},choose:id=>{const i=STAIRS.findIndex(s=>s.id===id);if(i<0)return!1;pick=id;S.loc=i;S.cat=STAIRS[i].cat;return!0},estimate,projectVO2,projectNow:()=>projectVO2({hrB:W.hrB,hrA:W.hrA,dur:durW()}),pulseSHM,shmTxt,STUDY,profile,peak,MET,bandOf,get pick(){return pick},get draft(){return Object.assign({},W,{secs:secsW()})}}})();
+return{sessionCard:sessCard,session,all,record,fill,arrive,leave,logPanel,gpsCard,get half(){return half},choose:id=>{const i=STAIRS.findIndex(s=>s.id===id);if(i<0)return!1;pick=id;S.loc=i;S.cat=STAIRS[i].cat;return!0},estimate,projectVO2,projectNow:()=>projectVO2({hrB:W.hrB,hrA:W.hrA,dur:durW()}),pulseSHM,shmTxt,STUDY,profile,peak,MET,bandOf,get pick(){return pick},get draft(){return Object.assign({},W,{secs:secsW()})}}})();
