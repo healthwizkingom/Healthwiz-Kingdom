@@ -183,6 +183,9 @@ const HWWorldStairs = (() => {
   function paint() {
     if (!el('results')) return;
     el('status').textContent = message;
+    const failed=message.startsWith('Map unavailable.');
+    if(failed)el('status').insertAdjacentHTML('beforeend',button('retryworld','Retry map'));
+    el('count').hidden=failed;
     el('tiles').textContent = tileMessage;
     el('location').textContent = locationMessage;
     el('grid-status').textContent = gridMessage;
@@ -733,7 +736,7 @@ const HWWorldStairs = (() => {
     if (panel) { panel.open=true; panel.scrollIntoView({block:'nearest'}); }
   };
 
-  let advance;
+  let advance; acts.retryworld=()=>{host?.remove();host=null;message='';redraw()};
   function bind() {
     advance ||= HWCampusStairs.wizard(el,result,distance,()=>results,pinCoordinates);
     el('directory-search').onsubmit=e=>{e.preventDefault();catalog(false,e.target.querySelector('input').value.trim())};
@@ -874,7 +877,7 @@ const HWWorldStairs = (() => {
 
     } catch (_) {
       if (generation !== loadGeneration) return;
-      message = 'The world map could not start. Return to KMKU for staircase details and history.';
+      message = 'Map unavailable. Check your connection or try Explore stairs.';
       paint();
     }
   }
@@ -969,7 +972,7 @@ const HWWorldStairs = (() => {
         + status('submit-result')+'</details>' : '<details id="world-sign"><summary>Add public stairs</summary><p>Sign in to publish a staircase. Its location, name, photo and notes will be public. You can log a climb at an existing pin without signing in.</p>'+button('worldsignin','Sign in to add stairs')+button('worldlist','Choose existing stairs')+'</details>')+'</div>';
   }
   function catalogHTML(){
-    return '<div class="trail-tabs">'+button('worldlist','In view')+button('worldcommunity','Community')+button('worldmine','My submissions')+'</div>'+
+    return '<div class="trail-tabs">'+button('worldlist','On map')+button('worldcommunity','Explore stairs')+button('worldmine','My stairs')+'</div>'+
       '<section id="world-catalog" hidden style="padding:10px;border:1px solid var(--ln);border-radius:12px;margin-bottom:10px;scroll-margin-top:12px"></section>';
   }
   let catalogGeneration=0;
@@ -978,7 +981,7 @@ const HWWorldStairs = (() => {
     if(!panel)return;
     const alive=()=>panel.isConnected&&seq===catalogGeneration&&user===HWCloud.who();
     panel.hidden=false;
-    panel.innerHTML='<div class="row"><b>'+(mine?'My submissions':'Community stairs')+'</b><button type="button" class="g">Close</button></div><p class="mut">'+(mine?'Stairs you added. For climbs, open My Activity.':'Published stairs from all areas, including your own. Newest first.')+'</p><div role="status"></div>';
+    panel.innerHTML='<div class="row"><b>'+(mine?'My stairs':'Community stairs')+'</b><button type="button" class="g">Close</button></div><p class="mut">'+(mine?'Stairs you added. For climbs, open My Activity.':'Published stairs from all areas, including your own. Newest first.')+'</p><div role="status"></div>';
     panel.querySelector('button').onclick=()=>{catalogGeneration++;panel.replaceChildren();panel.hidden=true};
     const msg=panel.querySelector('[role=status]');
     const btn=(parent,label,fn)=>{const b=document.createElement('button');b.type='button';b.className='g';b.textContent=label;b.onclick=fn;parent.append(b);return b};

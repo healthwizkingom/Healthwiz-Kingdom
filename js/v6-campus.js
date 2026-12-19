@@ -317,7 +317,7 @@ function finds(){const q=V.q.trim();return q?shown().slice(0,FINDN):[]}
 function findRes(){const q=V.q.trim(),L=q?shown():[];if(!q)return '';
   const b=HWCampusMagic.buildingResults(q);return b+(L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
     +(L.length>FINDN?'<li class="cmpfmore">'+(L.length-FINDN)+' more: type more of the name</li>':'')
-    :b?'':'<li class="cmpfmore">No staircase matches.</li>')}
+    :b?'':V.f!=='all'?'<li class="cmpfmore">No matches with '+FL[V.f][0]+'. <button class="g" data-a="cmpfilt" data-f="all">Search all stairs</button></li>':'<li class="cmpfmore">No staircase matches.</li>')}
 function finder(id='cmpfind',results='cmpfindres'){return '<div class="cmpfind" role="search"><label for="' + id + '" class="cmpvh">Find a staircase on the map</label>'
   +'<input id="' + id + '" type="search" value="'+esc(V.q)+'" placeholder="Search buildings or stairs" autocomplete="off" aria-controls="' + results + '">'
   +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')
@@ -360,7 +360,7 @@ function page(){
   Promise.resolve().then(()=>{mount();mount3d()});
   return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'">'
     +(!why()?HWCampusStairs.nav(false)+'<div class="trail-search">'+finder('trailfind','trailresults')+'</div>'+HWCampusMagic.bar(light):'')
-    +'<p class="mut cmpsmall">Tap a number to zoom or a heart to log.</p>'
+    +'<p class="mut cmpsmall">Tap a number to zoom or a heart to log. Stay aware of your surroundings.</p>'
     +(!light?'<div class="row"><span class="mut">'+(smooth3D?'Smooth 3D · simpler scenery':'Detailed 3D · more scenery')+'</span><button type="button" class="g" data-a="cmpquality">'+(smooth3D?'Use detailed 3D':'Use smooth 3D')+'</button></div>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
@@ -371,7 +371,7 @@ function page(){
       :'<div class="row"><button type="button" data-a="cmpgps"'+(V.gps==='wait'?' disabled':'')+'>'+(V.gps==='wait'?'FINDING YOU...':'SHOW WHERE I AM')+'</button>'+(V.me?'<button type="button" class="g" data-a="cmpforget">HIDE MY POSITION</button>':'')+'</div>')
     +(ME.last&&!ME.far&&ME.st==='gps'?nearTxt(ME.last.lat,ME.last.lng,ME.last.accuracy):'')+mine()+(typeof HWCampusMagic!=='undefined'?HWCampusMagic.below():'')
     +(V.err?'<p class="cmpe" role="alert">'+esc(V.err)+' Pick a staircase on the map or in the list instead.</p>':'')+where()+weather()
-    +'<div class="cmpwx"><b>'+ico('map')+' Campus-wide activity</b><p class="mut">Not available. HealthWiz does not collect anyone else\'s location, so there is nothing to show here. Your own visits stay on your device.</p></div></div>'
+    +'</div>'
     +(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
 
 /* ---------- actions ---------- */

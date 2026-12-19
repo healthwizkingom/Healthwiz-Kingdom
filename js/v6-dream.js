@@ -156,7 +156,7 @@ function scale(p){const pos=Math.round(p.s*100);
 
 function card(){const l=LC('sleep'),p0=fresh(l,st.p.age);
   if(!p0)return scene(null,false)+'<p style="margin:0 0 4px"><b>Not logged yet today.</b> Log last night\'s sleep to begin the battle. The more rested the knight, the stronger he fights.</p>';
-  const p=plan(p0.s),key=p0.last.id+':'+Math.round(p.s*1000),live=!played[key]&&!HWMotion.reduced(),t=tier(p.s);
+  const p=plan(p0.s),key=p0.last.id+':'+Math.round(p.s*1000),live=autoBattle()&&!played[key]&&!HWMotion.reduced(),t=tier(p.s);
   const qn=p0.last.m||{},prev=p0.prev.length?' · earlier nights '+p0.prev.map(v=>v+' h').join(', '):'';
   const cap=p.win?(p.rounds.length<ROUNDS?'Well rested: the knight wins in '+p.rounds.length+' strikes and frees the princess.':'Rested enough: the knight wears the orc down and frees the princess.')
     :'The orc holds with '+p.hp+' HP left. '+(p.s>=.55?'So close: a little more sleep would win this fight.':p.s>=.3?'More sleep would give the knight the strength he needs.':'The knight is exhausted. A full night\'s rest changes everything.');
@@ -234,7 +234,8 @@ dbState=function(){const p=fresh(LC('sleep'),st.p.age);return p?Math.min(4,1+Mat
 {const o=acts.slsave;let lock=0;acts.slsave=function(){const now=Date.now();if(now-lock<1500)return;
   const n0=st.e.length,r=o.apply(this,arguments),e=st.e[st.e.length-1];
   if(st.e.length>n0&&e&&e.c==='sleep'){lock=now;try{auto()}catch(err){console.error('[HWDream]',err)}}return r}}
-function auto(){const c=$('#dbatc'),p0=fresh(LC('sleep'),st.p.age);if(!c||!p0)return;
+function autoBattle(){try{return localStorage.getItem('hwBattleAuto')!=='off'}catch{return true}}
+function auto(){if(!autoBattle())return;const c=$('#dbatc'),p0=fresh(LC('sleep'),st.p.age);if(!c||!p0)return;
   const rm=HWMotion.reduced();delete played[p0.last.id+':'+Math.round(p0.s*1000)];
   const old=$('#dbat');if(old){const box=document.createElement('div');box.innerHTML=scene(plan(p0.s),!rm);old.parentNode.replaceChild(box.firstChild,old)}
   const el=$('#dbat');if(!el)return;el.scrollIntoView({behavior:rm?'auto':'smooth',block:'center'});
@@ -244,7 +245,7 @@ function auto(){const c=$('#dbatc'),p0=fresh(LC('sleep'),st.p.age);if(!c||!p0)re
     el.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>{if($('#dbat')===el)play()},n?350:0)};
   setTimeout(go,500*api.speed)}
 // autoplay after the Sleep page draws, once per logged night per visit
-HWEvents.on('page:viewed',e=>{if(!e||e.view!=='sleep')return;const el=$('#dbat');if(el&&!el.classList.contains('d-won')&&!el.classList.contains('d-lost')&&$('#dbat .db6hud'))setTimeout(()=>{if($('#dbat')===el)play()},650*api.speed)});
+HWEvents.on('page:viewed',e=>{if(!e||e.view!=='sleep'||!autoBattle())return;const el=$('#dbat');if(el&&!el.classList.contains('d-won')&&!el.classList.contains('d-lost')&&$('#dbat .db6hud'))setTimeout(()=>{if($('#dbat')===el)play()},650*api.speed)});
 
 HWUI.css('dream',`
 .db6{position:relative;height:min(clamp(220px,58vw,400px),74vh);border:4px solid var(--ln);overflow:hidden;margin-bottom:8px;background:#0d0b14;contain:layout paint}
