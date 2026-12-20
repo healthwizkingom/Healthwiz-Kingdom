@@ -257,7 +257,7 @@
 .pg .hwfold>summary{font-weight:700;line-height:1.35;padding:15px 3px;cursor:pointer}
 .pg .hwfold[open]{padding-bottom:10px}
 .pg .hwfold .card{margin:6px 0;min-width:0}
-#fpick.hwfocused>label,#fpick.hwfocused>.hwfold,#fpick.hwfocused>#fl,#fpick.hwfocused>#fsel,#fpick.hwfocused>#fsbar,#fpick #awiz .awscanbtn,.pg .hwgone{display:none!important}
+#fpick.hwfocused>label,#fpick.hwfocused>.hwfold,#fpick.hwfocused>#fl,#fpick.hwfocused>#fsel,#fpick.hwfocused>#fsbar,.pg .hwgone{display:none!important}
 #fpick{scroll-margin-top:10px}
 #fpick [data-a="foodpath"]:not(.hwpaths button){width:100%;margin:6px 0}
 .pg.tr-campus>header,.pg.tr-campus>.bn,.pg.tr-heart>header,.pg.tr-heart>.bn,.pg.tr-food>header,.pg.tr-water>header{display:none}
