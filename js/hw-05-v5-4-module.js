@@ -49,7 +49,7 @@ if(i===0)body='<label>Your name<input id="obi" maxlength="20" autocomplete="give
 else if(i===1)body='<label>Age (years)<input id="obi" type="number" inputmode="numeric" min="10" max="100" value="'+esc(d.age)+'" placeholder="e.g. 19"></label>';
 else if(i===2)body='<div class="row">'+[['m','♂ Male'],['f','♀ Female']].map(x=>'<button class="chip obc'+(d.sex===x[0]?' on':'')+'" data-a="obsex" data-v="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
 else if(i===3)body='<label>Height (cm)<input id="obi" type="number" inputmode="decimal" min="100" max="230" value="'+esc(d.h)+'" placeholder="e.g. 165"></label>';
-else if(i===4)body='<label>Weight (kg)<input id="obi" type="number" inputmode="decimal" min="20" max="300" step="0.1" value="'+esc(d.w)+'" placeholder="e.g. 58"></label>';
+else if(i===4)body='<p class="mut">While signed out, your weight stays on this device. Signing in enables cloud backup and sync.</p><label>Weight (kg)<input id="obi" type="number" inputmode="decimal" min="20" max="300" step="0.1" value="'+esc(d.w)+'" placeholder="e.g. 58"></label>';
 else if(i===5)body=ACT.map((a,k)=>'<button class="g obact'+(+d.act===a[1]?' on':'')+'" data-a="obact" data-v="'+a[1]+'"><b>'+a[0]+'</b><small>'+ACTD[k]+'</small></button>').join('');
 else if(i===6){const an=(ACT.find(x=>x[1]===+d.act)||[''])[0];body=[['Name',esc(d.name)],['Age',d.age+' years'],['Sex',d.sex==='f'?'Female':'Male'],['Height',d.h+' cm'],['Weight',d.w+' kg'],['Activity',an]].map((x,k)=>'<div class="er"><span>'+x[0]+'</span><span><b>'+x[1]+'</b></span><button class="sm g" data-a="obe" data-i="'+k+'">EDIT</button></div>').join('')}
 else body=planCard();

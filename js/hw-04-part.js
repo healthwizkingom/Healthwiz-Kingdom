@@ -19,16 +19,69 @@ const logd=(c,x)=>c==='stress'?A('stress',x).length||(st.qd||{})[x]:c==='pulse'?
 function pcard(d){const L=lvl(),p=L.hi?(st.xp-L.lo)/(L.hi-L.lo)*100:100,n=QD(d).filter(q=>q.p>=1).length;return '<div class="card" id="pcard"><div class="pcw"><div class="pcav">'+avatar(6)+'<small>'+avName(bmi(),st.p.sex==='f')+'</small></div><div class="pci">'+HWLOGO+'<b class="pcl">LV '+(L.i+1)+' · '+L.n+'</b>'+bar(p,'var(--gold)')+'<small>'+st.xp+' XP'+(L.hi?' · '+(L.hi-st.xp)+' to Lv '+(L.i+2):' · max level')+'</small><div class="hrts">'+Array.from({length:5},(_,i)=>i<n?HEART(3):HEART(3).replace('class="px"','class="px off"')).join('')+'</div><small>'+n+'/5 quests · +'+xdy(d)+' XP today</small></div></div><div class="attr">'+ATTR.map(a=>{const k=rng(7).filter(x=>logd(a[2],x)).length;return '<div title="'+a[4]+'">'+a[0]+'<b>'+a[1]+'</b>'+bar(k/7*100,a[3])+'<small>'+k+'/7</small></div>'}).join('')+'</div><span class="gtag">🎮 ATTRIBUTES = DAYS LOGGED THIS WEEK, NOT HEALTH SCORES</span></div>'}
 /** Status tag: a word and a shape beside the colour, never colour alone. kind: 'good' | 'watch' | 'caution'. */
 const STT={good:'GOOD',watch:'WATCH',caution:'CAUTION'},stt=k=>'<span class="stt stt-'+k+'">'+STT[k]+'</span>';
-/** Progress toward the user's own target today (calculated): within 90-110% good, 50-130% watch, otherwise caution. A tile status, not a health judgement. */
-const progStatus=(p,both)=>both?(p>=90&&p<=110?'good':p>=50&&p<=130?'watch':'caution'):(p>=100?'good':p>=50?'watch':'caution');
-function tstat(d){const lh=hrLast(),lp=lh&&lh.a>=30?{m:{hrA:lh.a},d:lh.d,t:lh.t}:null,sl=LC('sleep').pop(),s=str(d),w=wt(d),k=kc(d),T=[
-['water','💧','Water',w||'','mL','of '+st.s.water+' mL target',w/st.s.water*100,'var(--blue)',progStatus(w/st.s.water*100,false)],
-['food','🍗','Calories',k||'','kcal','of '+st.s.kcal+' kcal target',k/st.s.kcal*100,k>st.s.kcal*1.1?'var(--vio)':'var(--gold)',progStatus(k/st.s.kcal*100,true)],
-['stair','🧗','Stairs',sp(d)||'','steps','climbed today'],
-['pulse','❤️','Heart rate',lp?+lp.m.hrA:'','BPM',lp?'after workout · '+(lp.d===d?lp.t:lp.d.slice(5)):''], // v6: last workout heart rate; opens the Workout
-['sleep','🌙','Sleep',sl?sl.v:'','h',sl?(sl.d===d?'last night':'on '+sl.d.slice(5)):''],
-['stress','🧠','Stress',s==null?'':s,'/10','self-rated']];
-return '<div class="pxp pxn" id="tstat"><h3 class="pxh">🩺 TODAY\'S HEALTH</h3><div class="ts">'+T.map(t=>'<button data-a="go" data-v="'+t[0]+'">'+t[1]+' '+t[2]+'<b>'+(t[3]===''?'—':t[3]+'<small> '+t[4]+'</small>')+'</b>'+(t[6]!=null&&t[3]!==''?bar(t[6],t[7]):'')+'<small>'+(t[3]===''?'tap to log':t[5])+'</small>'+(t[8]&&t[3]!==''?stt(t[8]):'')+'</button>').join('')+'</div></div>'}
+// Daily targets describe logged amounts only. Keep safety warnings independent.
+function goalProgress(value,target){
+ if(!(target>0))return 'No target set';
+ return value>target?'Above target':value===+target?'Target reached':'In progress';
+}
+function stairSummary(day){
+ const rows=A('stair',day).map(HWStairs.session);
+ if(!rows.length)return '';
+ let total=0,unknown=false,last=rows[0];
+ for(const r of rows){
+  if(Number.isSafeInteger(r.climbs)&&r.climbs>0)total+=r.climbs;
+  else unknown=true;
+  if(r.t>=last.t)last=r;
+ }
+ const count=total?(unknown?'At least ':'')+total+(total===1?' climb':' climbs'):'Climbs not recorded';
+ const place=last.loc==='Stairway'?last.sid:last.loc;
+ return count+' · '+(place?'Last: '+place:'Last location not recorded');
+}
+function tstat(d){
+ const sl=LC('sleep').pop(),s=str(d),w=wt(d),k=kc(d);
+ const score=HWScore.computeFor([d],d),{bmi,burn}=score.I;
+ // A calorie entry can lack protein, even when other macros are present.
+ let protein=0,known=0,estimated=false;
+ const meals=A('food',d);
+ for(const e of meals){
+  const m=e.m||{},x=emac(e);
+  if(!x||(m.custom&&(m.p==null||m.p==='')))continue;
+  protein+=x.p;known++;
+  if(x.est||m.db==='est')estimated=true;
+ }
+ const proteinNote=known?'Protein '+(estimated?'≈ ':'')+g1(protein)+' g'+(known<meals.length?' (partial)':''):'Protein not logged';
+ const latest=bmi&&LC('bmi').filter(x=>x.d<=d).pop();
+ const amount=(cat,val,goal,unit,color)=>({
+   value:A(cat,d).length?val:null,unit,
+   note:goal>0?'of '+goal+' '+unit+' target':'',
+   status:goalProgress(val,goal),pct:goal>0?val/goal*100:null,color
+ });
+ const cards=[
+  {v:'water',name:'💧 Water',...amount('water',w,st.s.water,'mL','var(--blue)')},
+  {v:'food',name:'🍽️ Nutrition',...amount('food',k,st.s.kcal,'kcal','var(--gold)'),extra:proteinNote},
+  {v:'stair',name:'🧗 Stairs',value:A('stair',d).length?sp(d):null,unit:'steps',note:stairSummary(d)},
+  // The Home renderer fills in the latest valid before/after reading and its time.
+  {v:'pulse',name:'❤️ Heart rate'},
+  {v:'bmi',name:'⚖️ BMI',value:bmi?.val.toFixed(1),unit:'kg/m²',note:latest?.d===d?'Logged today':'Last: '+latest?.d},
+  {v:'stress',name:'🧠 Stress',value:s,unit:'/10',note:'Self-reported'},
+  {v:'sleep',name:'🌙 Sleep',value:sl?.v,unit:'h',note:sl?.d===d?'Last night':'On '+sl?.d},
+  {v:'exercise',name:'🔥 Calories Burned',value:burn?Math.round(burn.val):null,unit:'kcal',note:'Activity estimate',empty:'No estimate yet'}
+ ];
+ const tiles=cards.map(t=>{
+   const has=t.value!=null;
+   return '<button type="button" data-a="go" data-v="'+t.v+'"><span>'+t.name+'</span>'
+    +'<b>'+(has?esc(t.value)+'<small> '+t.unit+'</small>':'—')+'</b>'
+    +(has&&t.pct!=null?bar(t.pct,t.color):'')
+    +'<small>'+esc(has?t.note:t.empty||'Not logged')+'</small>'
+    +(has&&t.extra?'<small>'+esc(t.extra)+'</small>':'')
+    +(has&&t.status?'<span class="hwprogress">'+t.status+'</span>':'')+'</button>';
+ }).join('');
+ const ready=score.score!=null;
+ const summary='<div class="hwdaily"><button type="button" data-a="homescore">Health Score <strong>'
+   +(ready?score.score+' / 100':'—')+'</strong><small>'+(ready?score.covered+' of '+HWScore.GROUP.length+' areas logged':'Log today to start')+'</small></button>'
+   +'<button type="button" data-a="homeadvice">Recommendations<small>'+(ready?'View today’s advice':'How to get started')+'</small></button></div>';
+ return '<div class="pxp pxn" id="tstat"><h3 class="pxh">🩺 TODAY’S HEALTH</h3>'+summary+'<div class="ts">'+tiles+'</div></div>';
+}
 const dsum=d=>{const n=QD(d).filter(q=>q.p>=1).length;return '<div class="card" id="dsum"><h3>📜 DAILY SUMMARY</h3><div class="ah"><b class="big">'+n+'/5 QUESTS COMPLETE</b><b>+'+xdy(d)+' XP</b></div><div class="tq"><b>⚔️ TOMORROW\'S QUEST</b><p>'+tq()+'</p></div><button data-a="go" data-v="guide" style="width:100%;margin-top:10px">OPEN END-OF-DAY REPORT</button></div>'};
 function rep(d,I){const n=QD(d).filter(q=>q.p>=1).length,cs=[['water','💧','water log','mL'],['food','🍗','meal','kcal'],['stair','🧗','stair session','steps'],['pulse','❤️','pulse entry (older log)'],['sleep','🌙','sleep entry'],['stress','🧠','stress check-in'],['bmi','⚖️','BMI save']],lg=cs.filter(c=>A(c[0],d).length).map(c=>{const a=A(c[0],d);return '<div class="er"><span>'+c[1]+'</span><span>'+a.length+' '+c[2]+(a.length>1?'s':'')+'</span>'+(c[3]?'<b>'+sum(c[0],d)+' '+c[3]+'</b>':'')+'</div>'}).join('');return '<div class="card" id="rep"><h2>END-OF-DAY REPORT</h2><div class="ah"><span class="big">'+n+'/5 QUESTS COMPLETE</span><b>+'+xdy(d)+' XP</b></div>'+bar(n/5*100,'var(--gold)')+'<h3 style="margin-top:12px">📝 LOGGED TODAY</h3>'+(lg||emp('🌱 YOUR KINGDOM IS QUIET','Log your first activity to begin restoring it.'))+'<h3 style="margin-top:12px">📈 TRENDS</h3>'+I.slice(0,2).map(i=>'<p>'+i[0]+': '+i[1]+'</p>').join('')+'<div class="tq"><b>⚔️ TOMORROW\'S QUEST</b><p>'+tq()+'</p></div><span class="gtag">GENERAL WELLNESS IDEAS '+HWHelp.btn('tqnote','About these ideas','<p>GENERAL WELLNESS IDEAS · NOT MEDICAL ADVICE</p>')+'</span></div>'}
 const KR=[['dream','🌙','Dream Realm','sleep','sleep',18,14],['stair','🧗','Stair Mountain','stair','stair',60,13],['forge','🔥','Energy Forge','forge','calc',86,36],['mind','🧠','Mind Forest','stress','stress',15,50],['heart','❤️','Heartstone Hall','pulse','pulse',49,46],['water','💧','Water Valley','water','water',82,72],['food','🍗','Nutrition Village','food','food',30,82],['bal','⚖️','Balance Tower','bmi','bmi',60,99]];
@@ -70,7 +123,7 @@ addEventListener('resize',()=>{if(S.v==='welcome')fitCover()});
 function render(){if(S.v==='welcome'){document.body.classList.add('wel');$('#main').innerHTML=pages.welcome();fitCover();return}document.body.classList.remove('wel');if(S.v==='onb'){document.body.classList.add('onbm');$('#nav').innerHTML='';$('#main').innerHTML='<div class="pg">'+pages.onb()+'</div>';obType();musSync();return}document.body.classList.remove('onbm');const d=today();st.qx=st.qx||{};QD(d).forEach((q,i)=>{const k=d+':'+i;if(q.p>=1&&!st.qx[k]){st.qx[k]=1;gain(q.x,q.n+' complete!')}});if(quests(d).every(q=>q[1])&&!st.claimed[d]){st.claimed[d]=1;gain(100,'All daily quests complete!')}
 const par=PAR[S.v]||S.v;$('#nav').innerHTML=NAV.map(n=>'<button class="'+(par===n[0]?'on':'')+'" data-a="go" data-v="'+n[0]+'"><span class="ni">'+n[1]+'</span>'+n[2]+'</button>').join('');
 const cp=typeof HWHall!=='undefined'&&HWHall.compact(S.v); // v6: trackers carry their own one-line row (banner + BACK + help) in js/v6-hall.js
-let top;if(S.v==='home'){document.body.style.setProperty('--tint',BN.home[3]);top=''}else top=hdr()+(cp?(ban(),''):ban());
+let top;if(S.v==='home'){document.body.style.setProperty('--tint',BN.home[3]);top=''}else top=hdr()+(cp||S.v==='health'?(ban(),''):ban());
 const bk=PAR[S.v]&&!cp?'<button class="g sm back" data-a="go" data-v="'+PAR[S.v]+'">◀ BACK TO '+NAV.find(n=>n[0]===PAR[S.v])[2].toUpperCase()+'</button>':'';
 $('#main').innerHTML='<div class="pg tr-'+S.v+'">'+top+bk+pages[S.v]()+'<p class="dis">Wellness tracker, not a medical device'+HWHelp.btn('dis-'+S.v,'Wellness tracker, not a medical device','<p>'+(DIS[S.v]||DIS.home)+'</p><p>Turn Your Health Into an Adventure.</p>')+'</p></div>';if(S.v==='pulse')ecg();if(S.v==='sleep')slInit();if(S.v==='bmi')INP.bmi();if(S.v==='calc')calcOut();if(S.v==='body')INP.be();chkB();musSync()}
 
@@ -84,23 +137,36 @@ const TS=[
 ['home','#hmq',"Five daily quests: Water, Nutrition, Activity, Mind and Recovery. Each one earneth XP."],
 ['home','#hmd-pcard',"Thy Hero Card (tap to open): level and XP. A game costume and game stats, never a judgement."],
 ['health','#hub',"Every tracker lives here: Food & Water, Sleep, Stairs, Stress, and Body & Energy (BMI and calorie goals)."],
-['food','~PICK A FOOD',"Tap several foods, then LOG SELECTED once. Not on the list? ADD MORE FOOD."],
+['food','#fpick .hwpaths',"Tap several foods, then LOG SELECTED once. Not on the list? ADD MORE FOOD."],
 ['water','#wq',"The Water Quest: each sip thou loggest filleth the Well of Life."],
 ['sleep','#dbatc',"Log thy sleep and the Dream Battle beginneth: the better thy rest, the stronger thy knight."],
-['stair','#st-casual',"Stair Mountain: climbs, workouts, and the Running Road below."],
+['campus','.trail-nav',"Stair Mountain: climbs, workouts, and the Running Road below."],
 ['stress','main .card:not([hidden])',"The Mind Forest: pick the face that fits thy mood and calm the Storm Within."],
 ['exercise','.xwrap',"The Training Hall: pick a goal, a muscle and a move, then train. It logs only when thou finishest."],
 ['set','#tutbtn',"Forget my words? Press TUTORIAL here and I return. Go forth, {name}!"]];
-const TUT=(()=>{let i=0,ty=0,full='',root,sp,tx,pg,cn;
+// Preserve the spoken templates (audio filenames depend on their exact wording).
+// Current dashboard instructions appear separately from the recorded transcript.
+const tourTips={
+ '0':'Quick actions on Home let you scan food or log water, stairs and sleep.',
+ '#tstat':'Open Health Score or Recommendations for today’s progress and advice.',
+ '#hmq':'Quest XP tracks game progress. Your Health Score is separate.',
+ '#hub':'For heart rate readings, open Heart rate.',
+ '#fpick .hwpaths':'Use Search Food for the list, Manual Entry for missing items or Scan Food for a photo.',
+ '#wq':'On Home, choose Log Water, then a preset or Custom. Undo is available for 12 seconds.',
+ '#dbatc':'Change Dream Battle autoplay in Settings → Appearance & motion.',
+ '.trail-nav':'Choose Campus or Worldwide. Tap a stair marker to log climbs. Review them in My Activity.',
+ '#tutbtn':'Settings → Profile & health goals → Replay tutorial. Voice controls are under Sound & companions.'
+};
+const TUT=(()=>{let placement,i=0,ty=0,full='',root,sp,tx,pg,cn;
 const seen=()=>{try{return localStorage.getItem('hwtut')}catch(e){return 1}},mark=()=>{try{localStorage.setItem('hwtut','1')}catch(e){}};
 const find=t=>!t?null:t[0]==='~'?[...document.querySelectorAll('main .card,main .snap,main .wq,main .hub,main header')].find(e=>e.textContent.includes(t.slice(1))):document.querySelector(t);
-function place(){const el=find(TS[i][1]);let r=null;if(el){el.scrollIntoView({block:'center'});r=el.getBoundingClientRect()}
+function place(){let el=find(TS[i][1]);const group=el?.closest("details.hwfold:not([open])");if(group)el=group.querySelector("summary");let r=null;if(el){el.scrollIntoView({block:'center'});r=el.getBoundingClientRect()}
 if(r&&r.width){sp.style.cssText='display:block;left:'+(r.left-6)+'px;top:'+(r.top-6)+'px;width:'+(r.width+12)+'px;height:'+(r.height+12)+'px'}else sp.style.display='none';
 root.style.background=r&&r.width?'':'rgba(8,12,30,.6)';cn.className='twc '+(r&&r.top>innerHeight-r.bottom?'top':'bot')+(r&&r.left+r.width/2<innerWidth*.3?' rt':'')}
-function show(){const s=TS[i];if(S.v!==s[0])go(s[0]);setTimeout(place,60);clearInterval(ty);full=s[2].replace(/\{name\}/g,(st.p.name||'').trim()||'traveller');if(typeof HWMedius!=='undefined')HWMedius.speak(full,s[2]);if(typeof HWMotion!=='undefined'&&HWMotion.reduced())tx.textContent=full;else{let n=0;tx.textContent='';ty=setInterval(()=>{n+=2;tx.textContent=full.slice(0,n);if(n>=full.length)clearInterval(ty)},16)}pg.textContent=(i+1)+' / '+TS.length+' · tap anywhere ▶'}
-function end(){clearInterval(ty);if(typeof HWMedius!=='undefined')HWMedius.hush();mark();if(root)root.remove();root=null;removeEventListener('resize',place);removeEventListener('keydown',key)}
+function show(){const s=TS[i];const tip=root.querySelector(".med-tip");tip.textContent=tourTips[s[1]]||"";tip.hidden=!tip.textContent;tx.parentElement.scrollTop=0;if(S.v!==s[0])go(s[0]);clearTimeout(placement);placement=setTimeout(place,60);clearInterval(ty);full=s[2].replace(/\{name\}/g,(st.p.name||'').trim()||'traveller');if(typeof HWMedius!=='undefined')HWMedius.speak(full,s[2]);if(typeof HWMotion!=='undefined'&&HWMotion.reduced())tx.textContent=full;else{let n=0;tx.textContent='';ty=setInterval(()=>{n+=2;tx.textContent=full.slice(0,n);if(n>=full.length)clearInterval(ty)},16)}pg.textContent=(i+1)+' / '+TS.length+' · tap anywhere ▶'}
+function end(){clearTimeout(placement);clearInterval(ty);if(typeof HWMedius!=='undefined')HWMedius.hush();mark();if(root)root.remove();root=null;removeEventListener('resize',place);removeEventListener('keydown',key)}
 function next(){if(tx.textContent.length<full.length){clearInterval(ty);tx.textContent=full;return}if(++i>=TS.length){st.tutd=1;save();end();chkB();return}show()}
 function key(e){if(e.key==='Escape')end();else if(/^(Enter| |ArrowRight)$/.test(e.key)){e.preventDefault();next()}}
-function start(){if(root)return;i=0;root=document.createElement('div');root.id='tut';root.innerHTML='<div class="tsp"></div><button class="tsk" type="button">SKIP TUTORIAL ✕</button><div class="twc bot"><div class="twz"><img src="'+WIZ+'" alt="Wizard King Medius"><i></i></div><div class="tbx"><b>WIZARD KING MEDIUS</b><p></p><small></small></div></div>';document.body.appendChild(root);sp=root.querySelector('.tsp');tx=root.querySelector('p');pg=root.querySelector('small');cn=root.querySelector('.twc');
+function start(){if(root)return;i=0;root=document.createElement('div');root.id='tut';root.innerHTML='<div class="tsp"></div><button class="tsk" type="button">SKIP TUTORIAL ✕</button><div class="twc bot"><div class="twz"><img src="'+WIZ+'" alt="Wizard King Medius"><i></i></div><div class="tbx"><b>WIZARD KING MEDIUS</b><p></p><span class="med-tip" hidden></span><small></small></div></div>';document.body.appendChild(root);sp=root.querySelector('.tsp');tx=root.querySelector('p');pg=root.querySelector('small');cn=root.querySelector('.twc');
 root.onclick=next;root.querySelector('.tsk').onclick=e=>{e.stopPropagation();end()};addEventListener('resize',place);addEventListener('keydown',key);show()}
 return{start,seen}})();

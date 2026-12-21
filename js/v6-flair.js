@@ -171,6 +171,23 @@ HWUI.css('flair-scene',`
 .fxhero>h2{margin:0 0 4px;background:none;-webkit-text-fill-color:#fff;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.7)!important}
 .fxhero>p{margin:0;max-width:78%;color:#efeaff;text-shadow:0 1px 8px rgba(0,0,0,.7);font-size:14px}
 .fxstrip{min-height:110px;padding:0}
+/* A wide, short Hall banner must not crop the towers. Keep the original
+   landscape at its own aspect ratio and blend its left edge into the sky. */
+.tr-health .fxhero{
+  background:linear-gradient(165deg,color-mix(in srgb,var(--rg) 42%,#171431),#100e27);
+  display:flex;flex-direction:column;justify-content:center;padding:16px 110px 16px 16px;min-height:114px
+}
+.tr-health .fxhero::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--scene) right bottom/auto 112px no-repeat;
+  mask-image:linear-gradient(to left,#000 110px,transparent 290px)
+}
+.tr-health .fxhero>p{max-width:none}
+@media(max-width:540px){
+  .tr-health .fxhero{padding:14px 80px 14px 12px;min-height:100px}
+  .tr-health .fxhero::before{background-size:auto 82px;mask-image:linear-gradient(to left,#000 78px,transparent 200px)}
+  .tr-health .fxhero>h2{font-size:14px;line-height:1.5}
+}
 `);
 const FIXED=(()=>{const c=document.documentElement.classList;return c.contains('hw-rm')||c.contains('hw-q-performance')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)})();
 const SVGCSS=()=>'<style>.fxs{fill:#fff;animation:t 3.2s ease-in-out infinite alternate}.fxf{fill:#fff3a8;animation-duration:4.4s}@keyframes t{from{opacity:.15}to{opacity:1}}'

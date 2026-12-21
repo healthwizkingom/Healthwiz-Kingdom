@@ -1,18 +1,3 @@
-/* v6: the Campus Health Observatory (route 'campus', door in the Health Hall), integration Phase 2. Not part of the
-   original. Replaces the 2D map of js/v6-observatory.js (deleted, owner decision 2026-10-20) with the prototype's map
-   (prototypes/campus-observatory): OpenStreetMap data, Realistic and Fantasy modes, the illustrative terrain, markers
-   with clustering, search, filters, the list and the details in three groups.
-   * This classic script is the page: state, list, details, links, and the fallback. The map itself is an ES module
-     (observatory/main.js + observatory/map.js, MapLibre GL JS 5.6.2 in vendor/), loaded only when the page opens over
-     http(s) with WebGL. From file://, as the single-file build, or without WebGL, the page says why and the list and
-     details work the same, with no request for anything.
-   * Records: js/v6-campus-data.js (STAIRS + the F21 step sizes + data/stair-survey.json). Staircases that share a stored
-     coordinate are one marker; one with no coordinates is listed and selectable, never placed.
-   * The map is one element kept alive across redraws: render() replaces #main and the element is moved back into the
-     page's slot. Leaving the page frees it (map.remove(): WebGL, timers, markers).
-   * Kept for this tab in sessionStorage 'hw_obs_view': the selected staircase, camera, mode, terrain and building
-     switches, open tab, filter and search.
-   * See README.md for campus controls, previews, avatar and workout behavior. */
 const HWCampus=(()=>{
 const ico=(n,s)=>HWPixel.icon(n,s||1),D0=document,$id=i=>D0.getElementById(i);
 // two of the prototype's pixel sprites (js/pixel.js) for the terrain and buildings switches: one character = one pixel
@@ -32,8 +17,8 @@ function points(){const G=new Map();R().filter(placed).forEach(s=>{const k=keyOf
 const unmapped=()=>R().filter(s=>!placed(s));
 
 /* ---------- state: kept for this tab (no position, no health data) ---------- */
-const VK='hw_obs_view',FILTERS=['all','MILD','MODERATE','VIGOROUS'];
-const V={sid:null,grp:null,mode:'fantasy',cam:null,terr:false,bld:true,full:false,vw:true,tab:'list',f:'all',q:'',me:null,gps:'',err:'',fly:false,sky:'live',skyo:false};
+const VK='hw_obs_view',FILTERS=['all','MILD','MODERATE','VIGOROUS','near','seen'];
+const V={sid:null,grp:null,mode:'fantasy',cam:null,terr:false,bld:true,full:false,vw:false,tab:'list',f:'all',q:'',me:null,gps:'',err:'',fly:false,sky:'live',skyo:false};
 try{const o=JSON.parse(sessionStorage.getItem(VK)||'null');if(o&&typeof o==='object'){
   if(typeof o.sid==='string')V.sid=o.sid;if(typeof o.grp==='string')V.grp=o.grp;if(o.mode==='realistic')V.mode='realistic';
   if(o.cam&&Array.isArray(o.cam.c)&&o.cam.c.length===2&&o.cam.c.every(isFinite)&&isFinite(o.cam.z))V.cam={c:o.cam.c.map(Number),z:+o.cam.z,b:+o.cam.b||0,p:+o.cam.p||0};
@@ -56,7 +41,15 @@ let GL=null;
 const web=()=>/^https?:$/.test(location.protocol);
 function hasGL(){if(GL==null){try{const c=D0.createElement('canvas');GL=!!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){GL=false}}return GL}
 /** Why the map cannot run here, or '' when it can. Checked without any request. */
-function why(){if(!web())return 'file';if(typeof Promise==='undefined'||!('noModule' in D0.createElement('script')))return 'old';if(!hasGL())return 'gl';return ''}
+let light=true,smooth3D=true;
+try{smooth3D=sessionStorage.getItem('hw:campus3d')!=='detail'}catch{}
+function warm3D(){
+ if(navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||'')||window.HWObsMap||M.mod)return;
+ if(!D0.querySelector('link[data-campus-warm]')){
+  const link=D0.createElement('link');link.rel='modulepreload';link.href='observatory/main.js';link.dataset.campusWarm='1';D0.head.append(link)
+ }
+}
+function why(){if(!web())return 'file';if(typeof Promise==='undefined'||!('noModule' in D0.createElement('script')))return 'old';if(!light&&!hasGL())return 'gl';return ''}
 const WHY={file:'The campus map needs the app to be opened from its web address (https). Opened from this device or as the single-file copy, it cannot load the map, so the staircases are listed below with their details.',
   old:'This browser cannot load the campus map. The staircases are listed below with their details.',
   gl:'The campus map needs WebGL, which this browser could not start. The staircases are listed below with their details.'};
@@ -68,32 +61,24 @@ function loadModule(){if(window.HWObsMap)return Promise.resolve(window.HWObsMap)
 const pad=()=>({top:64,bottom:40,left:24,right:72});
 const fsClass=()=>D0.documentElement.classList.toggle('cmp-fs',!!(!worldView&&V.full&&S.v==='campus'&&!why()&&M.st!=='error'));
 function mount(){fsClass();const slot=$id('cmpmapslot');if(!slot||why())return;
-  if(!M.host){M.host=D0.createElement('div');M.host.className='cmpmap';M.host.setAttribute('aria-label','Campus map with illustrative terrain. Drag to move, pinch or scroll to zoom, two fingers to rotate and tilt. Tab to a staircase marker and press Enter.')}
+  if(!M.host){M.host=D0.createElement('div');M.host.className='cmpmap';M.host.setAttribute('aria-label',light?'Campus map. Drag or pinch to explore. Search to select a staircase.':'Campus map with illustrative terrain. Drag to move, pinch or scroll to zoom, two fingers to rotate and tilt. Tab to a staircase marker and press Enter.')}
   if(M.host.parentNode!==slot)slot.appendChild(M.host);
-  if(M.st==='off'){M.st='loading';M.msg='';const g=++M.gen;paintMsg();loadShow(g);
-    loadModule().then(X=>X.create({container:M.host,cancelled:()=>g!==M.gen,performanceMode:st.s.perf==='performance',groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
+  if(M.st==='off'){if(light)setTimeout(()=>{if(light&&M.host?.isConnected)warm3D()},550);M.st='loading';M.msg='';const g=++M.gen;paintMsg();if(!light)loadShow(g);
+    (light?Promise.resolve():loadModule()).then(X=>{if(g!==M.gen)return;return (light?HWCampusMagic.lightweight:X.create)({container:M.host,cancelled:()=>g!==M.gen,performanceMode:smooth3D,groups:points(),cam:V.cam,mode:V.mode,terr:V.terr,bld:V.bld,padding:pad,reduced:()=>HWUI.reduced(),
       onSelect:t=>{if(t&&t.group)pickGroup(t.group);else if(t&&t.id)pick(t.id,'map')},onCamera:c=>{if(!ME.used)V.cam=c;persist()},
       visited:id=>HWCampusData.activity(id).sessions>0,
       onLandmark:id=>{if(typeof HWCampusMagic!=='undefined')HWCampusMagic.open(id)},found:()=>typeof HWCampusMagic!=='undefined'?HWCampusMagic.foundIds():[],layers:typeof HWCampusMagic!=='undefined'?HWCampusMagic.layers():undefined,onUserMove:()=>{if(meOn()&&ME.follow){ME.follow=false;if(S.v==='campus')keep()}},
-      onReady:()=>{if(g!==M.gen)return;M.st='ready';paintMsg();sync();autoMe();if(typeof HWCampusMagic!=='undefined')HWCampusMagic.ready(M.ctl);const b=$id('cmptilt');if(b)b.setAttribute('aria-pressed',String(M.ctl.map.getPitch()>5))},
-      onError:m=>{if(g!==M.gen)return;fail(m)}})).then(c=>{if(g!==M.gen){c.destroy();return}M.ctl=c;if(c.ready){M.st='ready';paintMsg();sync()}})
+      onReady:()=>{if(g!==M.gen)return;M.st='ready';paintMsg();sync();if(typeof HWCampusMagic!=='undefined')HWCampusMagic.ready(M.ctl);const b=$id('cmptilt');if(b)b.setAttribute('aria-pressed',String(M.ctl.map.getPitch()>5))},
+      onError:m=>{if(g!==M.gen)return;fail(m)}})}).then(c=>{if(!c)return;if(g!==M.gen){c.destroy();return}M.ctl=c;if(c.ready){M.st='ready';paintMsg();sync();HWCampusMagic.ready(c)}})
       .catch(e=>{if(g!==M.gen)return;fail('The campus map could not be loaded ('+String(e&&e.message||e).slice(0,120)+'). The staircases are listed with their details.')})}
   // only a new size needs MapLibre's resize (it redraws the whole 3D scene); a redraw of the page alone does not
   else if(M.ctl){const w=M.host.clientWidth,h=M.host.clientHeight;if(w!==M.w||h!==M.h){M.w=w;M.h=h;M.ctl.resize()}sync()}else paintMsg()}
-// the avatar shows by itself once the map is ready (owner's request, 2026-10-21): the browser still asks for location the
-// first time (that cannot be skipped); without a sex in the profile the suggested avatar stands in until one is picked
-function autoMe(){if(ME.auto||meOn())return;ME.auto=true;if(!navigator.geolocation||!window.isSecureContext)return;
-  const go=()=>{if(S.v==='campus'&&M.ctl&&M.ctl.ready&&!meOn())meStart(false,true)};
-  try{navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state!=='denied')go()},go)}catch(e){go()}}
-/* the app's loading animation (js/v6-loader.js) over the map until it has fully drawn (owner's request, 2026-10-23): the
-   library and data, the map's first frame, the 3D buildings, trees and stops (or their stand-ins if one cannot load),
-   then a moment with no redraw, which means the terrain and ground tiles are in. Never longer than 25 s. */
 function loadShow(g){if(M.load)M.load.finish();M.load=typeof HWLoader!=='undefined'&&HWLoader.show?HWLoader.show(M.host,'Loading the campus map'):null;if(!M.load)return;
   const t0=Date.now(),L=M.load,tick=setInterval(()=>{const c=M.ctl;if(g!==M.gen||L.done){clearInterval(tick);return}
     const parts=[!!M.mod,!!c,!!(c&&c.ready),!!(c&&c.ready&&(c.modelsReady||c.models==='failed'||c.models==='stand-ins'||!c.buildingsOn)),!!(c&&c.ready&&c.decoSettled)];
-    const all=parts.every(Boolean)&&c.quietMs>600;L.set(parts.filter(Boolean).length/parts.length*.92+(all?.08:0));
+    const all=!!c?.ready;L.set(parts.filter(Boolean).length/parts.length*.92+(all?.08:0));
     if(all||M.st==='error'||Date.now()-t0>25000){clearInterval(tick);L.end()}},150)}
-function fail(m){M.st='error';if(M.load){M.load.finish();M.load=null}M.skyk=null;M.msg=m;HWCampusHud.aware(false);if(M.ctl){M.ctl.destroy();M.ctl=null}if(M.host){M.host.remove();M.host=null}if(S.v==='campus')keep()}
+function fail(m){if(!light){acts.cmpdimension();toast('3D unavailable. Switched to 2D.');return}M.st='error';if(M.load){M.load.finish();M.load=null}M.skyk=null;M.msg=m;HWCampusHud.aware(false);if(M.ctl){M.ctl.destroy();M.ctl=null}if(M.host){M.host.remove();M.host=null}if(S.v==='campus')keep()}
 function unmount(){M.gen++;if(M.load){M.load.finish();M.load=null}M.skyk=null;clearInterval(M.skyT);M.skyT=0;if(M.ctl){persist();M.ctl.destroy()}M.ctl=null;if(M.host)M.host.remove();M.host=null;M.st='off';M.msg=''}
 /** The loading / failure note over the map, changed in place (no redraw). */
 function paintMsg(){const e=$id('cmpmsg');if(!e)return;e.hidden=M.st==='ready';e.textContent=M.st==='error'?M.msg:'Loading the campus map…'}
@@ -120,9 +105,9 @@ const meOn=()=>ME.st==='gps'||ME.st==='demo'||ME.st==='asking';
 function meStop(quiet){if(ME.loc)ME.loc.stop();ME.loc=null;ME.gen++;ME.st='off';ME.last=null;ME.far=false;ME.msg='';ME.km=null;if(M.ctl)M.ctl.me(null);if(!quiet&&S.v==='campus')keep()}
 function meStart(demo,auto){if(!M.ctl||!M.ctl.ready)return;if(!auto&&!avSex()&&!avGet()){ME.choose=true;keep();return}
   const g=++ME.gen;ME.follow=true;ME.first=true;ME.msg='';
-  window.HWObsMap.locator({onFix:f=>{if(g!==ME.gen||!M.ctl)return;onFix(f)},onState:(st2,info)=>{if(g!==ME.gen)return;ME.st=st2;ME.msg=st2==='error'?info.message:'';if(st2==='error'||st2==='off'){ME.last=null;if(M.ctl)M.ctl.me(null)}if(S.v==='campus')keep()}})
+  loadModule().then(X=>X.locator({onFix:f=>{if(g!==ME.gen||!M.ctl)return;onFix(f)},onState:(st2,info)=>{if(g!==ME.gen)return;ME.st=st2;ME.msg=st2==='error'?info.message:'';if(st2==='error'||st2==='off'){ME.last=null;if(M.ctl)M.ctl.me(null)}if(S.v==='campus')keep()}}))
     .then(l=>{if(g!==ME.gen){l.stop();return}ME.loc=l;if(demo)l.startDemo(window.HWObsMap.demoPath((x,y)=>M.ctl.near(x,y)));else l.startGps()})
-    .catch(e=>{ME.st='error';ME.msg='Location could not start ('+String(e&&e.message||e).slice(0,80)+').';keep()})}
+    .catch(e=>{if(g!==ME.gen)return;ME.st='error';ME.msg='Location could not start ('+String(e&&e.message||e).slice(0,80)+').';keep()})}
 // the first fix: the view from before is kept for the tab (the camera then follows the avatar)
 function onFix(f){const c=M.ctl,was=ME.st;if(!ME.used){persist();ME.used=true}ME.last={lng:f.lng,lat:f.lat,accuracy:f.accuracy,source:f.source};
   ME.far=f.source==='gps'&&!c.near(f.lng,f.lat);ME.km=window.HWObsMap.kmFromCampus(f.lng,f.lat);
@@ -209,16 +194,19 @@ function preview(s){const full=HWCampusData.surveyPlan(s),steps=!full&&HWCampusD
     +'<details class="cmpvwmore"><summary>What is real in this model?</summary><ul>'+facts.map(t=>'<li>'+t+'</li>').join('')+'</ul></details></section>'}
 
 /* ---------- list ---------- */
-const FL={all:['All',()=>true],MILD:['Mild',s=>s.appCategory==='MILD'],MODERATE:['Moderate',s=>s.appCategory==='MODERATE'],VIGOROUS:['Vigorous',s=>s.appCategory==='VIGOROUS']};
+const nearBase=()=>here()||V.me;
+const away=s=>{const p=nearBase();return p&&placed(s)?dist(p.lat,p.lng,s.latitude,s.longitude):Infinity};
+let seenIds;
+const FL={near:['Nearby',placed],seen:['Visited',s=>seenIds?.has(s.id)],all:['All',()=>true],MILD:['Mild',s=>s.appCategory==='MILD'],MODERATE:['Moderate',s=>s.appCategory==='MODERATE'],VIGOROUS:['Vigorous',s=>s.appCategory==='VIGOROUS']};
 let FAC=null; // computed facts (nearest named OSM place, illustrative zone) once the map data is loaded
 const facts=s=>{if(!placed(s)||!window.HWObsMap||!window.HWObsMap.loaded)return null;FAC=FAC||{};const k=s.id+'@'+keyOf(s);return FAC[k]||(FAC[k]=window.HWObsMap.facts(s.longitude,s.latitude))};
 const hay=s=>{const f=facts(s);return(s.id+' '+s.name+' '+s.appFloorLabel+' '+(f&&f.near?f.near.name:'')+' '+(f&&f.zone?f.zone.name+' '+f.zone.region:'')).toLowerCase()};
 // easiest first (owner's request, 2026-10-29): Mild, Moderate, Vigorous, then by angle; the stairs added later (ST01, ST33–ST37) take their place
 const byEase=(a,b)=>(CK[a.appCategory]||9)-(CK[b.appCategory]||9)||(a.estimatedAngle-b.estimatedAngle)||a.id.localeCompare(b.id);
-function shown(){const fn=FL[V.f][1],q=V.q.trim().toLowerCase();return R().filter(fn).filter(s=>!q||q.split(/\s+/).every(w=>hay(s).indexOf(w)>=0)).sort(byEase)}
+function shown(){seenIds=HWCampusStairs.visits();const fn=FL[V.f][1],q=V.q.trim().toLowerCase();return R().filter(fn).filter(s=>!q||q.split(/\s+/).every(w=>hay(s).indexOf(w)>=0)).sort(V.f==='near'?(a,b)=>away(a)-away(b)||byEase(a,b):byEase)}
 const dot=s=>placed(s)?'<span class="cmpdot c'+CK[s.appCategory]+'" aria-hidden="true">'+CK[s.appCategory]+'</span>':'<span class="cmpdot nol" aria-hidden="true">?</span>';
-function items(L){return L.length?L.map(s=>'<li><button type="button" class="g cmpitem" data-a="cmppick" data-id="'+s.id+'"'+(V.sid===s.id?' aria-current="true"':'')+'>'+dot(s)
-    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b><span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
+function items(L){const visits=HWCampusStairs.visits();return L.length?L.map(s=>'<li><button type="button" class="g cmpitem" data-a="cmppick" data-id="'+s.id+'"'+(V.sid===s.id?' aria-current="true"':'')+'>'+dot(s)
+    +'<span class="cmpnm">'+esc(s.name)+'</span><span class="cmpmeta"><b>'+s.id+'</b>'+(V.f==='near'&&isFinite(away(s))?'<span>'+fmtD(away(s))+'</span>':'')+HWCampusStairs.badge(visits.get(s.id))+'<span>θ '+s.estimatedAngle.toFixed(2)+'°</span>'
     +(!placed(s)?'<span>Not on the map</span>':'')+'</span></button></li>').join('')
   :'<li class="mut">No staircase matches. Try another word or filter.</li>'}
 const countTxt=L=>L.length===R().length?R().length+' staircases':'Showing '+L.length+' of '+R().length;
@@ -226,7 +214,7 @@ function listPane(){const L=shown(),u=unmapped().length;
   // the search sits on the map; without the map (opened from the file, no WebGL, or the map failed) it stays here
   const box=why()||M.st==='error'?'<div class="cmpsearch"><label for="cmpq" class="cmpvh">Search staircases</label><input id="cmpq" type="search" value="'+esc(V.q)+'" placeholder="Search by name, ID or building (e.g. ST14, Kenanga)" autocomplete="off">'
     +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')+'</div>'
-    :'<p class="mut cmpsmall">'+ico('map')+' To find one quickly, open the HealthWiz button on the map and search: only the matching staircases stay on it.</p>';
+    :'<p class="mut cmpsmall">'+ico('map')+' Filter pins or pick a staircase to log a climb.</p>';
   const cur=V.sid&&rec(V.sid);
   return '<h3 class="cmplh">'+ico('stairs')+' All staircases</h3>'+(cur?'<div class="row cmpact"><button type="button" class="g" data-a="cmptab" data-t="det">BACK TO '+esc(cur.id)+' DETAILS</button></div>':'')+box
     +'<div class="cmpfilters" role="group" aria-label="Filter">'+FILTERS.map(k=>'<button type="button" class="g cmpf" data-a="cmpfilt" data-f="'+k+'" aria-pressed="'+(V.f===k)+'">'+FL[k][0]+' <span>'+R().filter(FL[k][1]).length+'</span></button>').join('')+'</div>'
@@ -263,7 +251,7 @@ function details(s,tab){if(tab==='workout')return '<p class="cmpeye">'+s.id+' ·
   if(s.notes)q+='<p class="cmpnotes">'+esc(s.notes)+'</p>';
   const mine='<p class="cmpmine">'+(a.sessions?'You saved '+a.sessions+' stair session'+(a.sessions>1?'s':'')+' here (last '+esc(a.last)+')':'No stair sessions saved here yet')+(a.firstCheckIn?' · first GPS check-in '+esc(a.firstCheckIn):'')+'</p>';
   return '<p class="cmpeye">'+s.id+' · '+CN[s.appCategory]+'</p><h3 class="cmph" tabindex="-1">'+esc(s.name)+'</h3>'
-    +preview(s)+logBox(s,tab)+mine+(typeof HWAstral!=='undefined'?HWAstral.panel(s):'')+(placed(s)&&M.st==='ready'?'<div class="row cmpact"><button type="button" class="g" data-a="cmpshow">SHOW ON MAP</button></div>':'')
+    +HWCampusStairs.record(s.id)+preview(s)+logBox(s,tab)+mine+(typeof HWAstral!=='undefined'?HWAstral.panel(s):'')+(placed(s)&&M.st==='ready'?'<div class="row cmpact"><button type="button" class="g" data-a="cmpshow">SHOW ON MAP</button></div>':'')
     +grp('map','Location',loc)+grp('stairs','Staircase profile',pro)+grp('scroll','Data quality',q)
     +'<div class="row cmpact"><button type="button" class="g cmpback" data-a="cmptab" data-t="list">ALL STAIRCASES</button></div>'}
 function chooser(g){return '<button type="button" class="cmpback" data-a="cmptab" data-t="list">‹ All staircases</button><p class="cmpeye">Shared point</p><h3 class="cmph" tabindex="-1">'+g.items.length+' staircases at one stored point</h3>'
@@ -307,8 +295,8 @@ function ctls(){const on=v=>' aria-pressed="'+!!v+'"';
     ['cmptilt','3D','Tilted 3D view','3D',' id="cmptilt"'+on(M.ctl&&M.ctl.ready?M.ctl.map.getPitch()>5:!V.cam||V.cam.p>5)],['cmpterr','Terrain','Illustrative terrain',spr('peak'),on(V.terr)],
     ['cmpbld','Buildings','Raised buildings (illustrative heights)',spr('block'),on(V.bld)],['cmpskyb','Sky','Sky and weather on the map',ico('cloud'),' id="cmpskyb" aria-expanded="'+V.skyo+'"'],
     ['cmplay','Layers','Map layers: show or hide markers, labels, contours, paths and effects','<svg viewBox="0 0 24 24" aria-hidden="true" class="cmpsv2"><path d="m12 4 9 5-9 5-9-5Z"/><path d="m3 14 9 5 9-5"/></svg>',' id="cmplayb"'],
-    ['cmpfit','Campus','Whole campus view',ico('map'),''],['hudlegopen','Legend','Legend: what the map shows',ico('help'),'']]}
-function legend(){return '<p><span class="cmplg m1"></span>Mild <span class="cmplg m2"></span>Moderate <span class="cmplg m3"></span>Vigorous <small>(app category)</small></p>'
+    ['cmpfit','Campus','Whole campus view',ico('map'),''],['hudlegopen','Legend','Legend: what the map shows',ico('help'),'']].filter(x=>!light||!['cmprotl','cmprotr','cmpnorth','cmptilt','cmpterr','cmpbld','cmpskyb'].includes(x[0]))}
+function legend(){if(light)return '<p>Hearts mark staircases. Tap a number to zoom in or choose a staircase. A blue dot shows your location when enabled.</p>';return '<p><span class="cmplg m1"></span>Mild <span class="cmplg m2"></span>Moderate <span class="cmplg m3"></span>Vigorous <small>(app category)</small></p>'
     +'<p><span class="cmplg est"></span>Real location <span class="cmplg part"></span>Step size measured (F21) or surveyed</p><p><span class="cmplg ter"></span>Raised ground and contour lines (every 2 m): which area is higher is from the owner\'s annotated screenshot; where the slopes start and end is estimated from the drone video and the staircase list. Heights are illustrative, not measured</p><p><span class="cmplg osm"></span>Roads with kerbs and drains, street lights, goal posts, the tennis net and car parks: modelled in Blender in the look of the drone video, on the OpenStreetMap roads and fields. Car park places are estimated; parked cars are decoration</p><p><span class="cmplg sky"></span>Sky: the live Kulim weather and modelled haze (Settings, Live data) and the time from your clock; a picture, not a forecast</p>'
     +'<p><span class="cmplg osm"></span>Buildings, paths, fields: OpenStreetMap. Building heights are illustrative.</p>'+'<p><span class="cmplg lmkl"></span>Landmark: a place mapped in OpenStreetMap (gold once you have opened it). Exploring is not climbing</p>'+(V.mode==='fantasy'?'<p><span class="cmplg deco"></span>Roofs, turrets, banners, timber framing, trees, lanterns, signposts, notice boards, rune waystones and glows are decoration on the real OSM outlines; the gatehouse stands at the mapped gate</p>':'')
     +'<p><span class="cmplg vis"></span>A ring: you have saved a stair session there</p><p><span class="cmplg osm"></span>The KM KULIM sign: its place is estimated from the owner\'s screenshot; drawn larger than life</p>'
@@ -324,20 +312,18 @@ function stage(){const w=why(),s=V.sid&&rec(V.sid),g=V.grp&&points().find(x=>x.k
     +pill+meBar()+chooser3()+HWCampusHud.html({items:ctls(),find:finder(),legend:legend(),sheet:V.tab==='det'?HWCampusHud.sheet(half(),detPane(half())):''})
     +skyPanel()+(typeof HWCampusMagic!=='undefined'?HWCampusMagic.stage():'')+'<p class="cmpskycap" id="cmpskycap" role="status"></p>'
     +(typeof HWCampusStop!=='undefined'?HWCampusStop.html():'')+'<div class="cmpmsg" id="cmpmsg" role="status"'+(M.st==='ready'?' hidden':'')+'>'+esc(M.st==='error'?M.msg:'Loading the campus map…')+'</div></div>'}
-/** The search on the map: type a name, ID or building; only the matching markers stay on the map, and the matches are
-    offered as buttons under the box (no list to scroll). */
 const FINDN=6;
 function finds(){const q=V.q.trim();return q?shown().slice(0,FINDN):[]}
 function findRes(){const q=V.q.trim(),L=q?shown():[];if(!q)return '';
-  return L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
+  const b=HWCampusMagic.buildingResults(q);return b+(L.length?L.slice(0,FINDN).map(s=>'<li><button type="button" class="cmpfr" data-a="cmppick" data-from="find" data-id="'+s.id+'">'+dot(s)+'<span><b>'+esc(s.name)+'</b><small>'+s.id+(placed(s)?'':' · no location on the map')+'</small></span></button></li>').join('')
     +(L.length>FINDN?'<li class="cmpfmore">'+(L.length-FINDN)+' more: type more of the name</li>':'')
-    :'<li class="cmpfmore">No staircase matches.</li>'}
-function finder(){return '<div class="cmpfind" role="search"><label for="cmpfind" class="cmpvh">Find a staircase on the map</label>'
-  +'<input id="cmpfind" type="search" value="'+esc(V.q)+'" placeholder="Find a staircase: name, ID, building" autocomplete="off" aria-controls="cmpfindres">'
+    :b?'':V.f!=='all'?'<li class="cmpfmore">No matches with '+FL[V.f][0]+'. <button class="g" data-a="cmpfilt" data-f="all">Search all stairs</button></li>':'<li class="cmpfmore">No staircase matches.</li>')}
+function finder(id='cmpfind',results='cmpfindres'){return '<div class="cmpfind" role="search"><label for="' + id + '" class="cmpvh">Find a staircase on the map</label>'
+  +'<input id="' + id + '" type="search" value="'+esc(V.q)+'" placeholder="Search buildings or stairs" autocomplete="off" aria-controls="' + results + '">'
   +(V.q?'<button type="button" class="cmpqx" data-a="cmpqx" aria-label="Clear the search">×</button>':'')
-  +'<ul class="cmpfres" id="cmpfindres" aria-live="polite">'+findRes()+'</ul></div>'}
+  +'<ul class="cmpfres" id="' + results + '" aria-live="polite">'+findRes()+'</ul></div>'}
 /** The map shows only the markers the search matches. */
-function filterMap(){if(!M.ctl||!M.ctl.ready||!M.ctl.only)return;const q=V.q.trim();if(!q){M.ctl.only(null);return}
+function filterMap(){if(!M.ctl||!M.ctl.ready||!M.ctl.only)return;const q=V.q.trim();if(!q&&V.f==='all'){M.ctl.only(null);return}
   const ids=new Set(shown().filter(placed).map(s=>s.id));M.ctl.only(points().filter(g=>g.items.some(s=>ids.has(s.id))).map(g=>g.key))}
 const nearTxt=(lat,lng,acc)=>{const n=points().map(g=>({g,d:dist(lat,lng,g.lat,g.lng)})).sort((a,b)=>a.d-b.d)[0];
   return n?'<p class="cmpyou" id="cmpnear">The nearest mapped staircase is <b>'+esc(n.g.items[0].name)+'</b>, about '+fmtD(n.d)+' away'+(acc?' (± '+Math.round(acc)+' m)':'')+'. Your position is used on this screen only: it is not saved or sent.</p>':''};
@@ -372,9 +358,10 @@ HWEvents.on('app:ready',()=>{
 function page(){
   if(worldView){Promise.resolve().then(()=>{HWWorldStairs.mount(loadModule,keep);mount3d()});return HWWorldStairs.html()+(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
   Promise.resolve().then(()=>{mount();mount3d()});
-  return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'"><p>The campus staircases on one map. Tap a marker, or search on the map, to pick a staircase: its Details are where you log a climb or a workout, see how its data was gathered, and your own climbs there.</p>'
-    +(!why()?'<div class="row"><button type="button" class="g" data-a="cmpworld">Explore world stairs</button></div>':'')
-    +(st.s.perf==='performance'?'<p class="mut">Performance mode uses simpler buildings, trees and hearts. Change Visual Quality in Settings to restore the full scenery.</p>':'')
+  return '<div class="card cmpcard" id="cmpcard" data-mode="'+V.mode+'">'
+    +(!why()?HWCampusStairs.nav(false)+'<div class="trail-search">'+finder('trailfind','trailresults')+'</div>'+HWCampusMagic.bar(light):'')
+    +'<p class="mut cmpsmall">Tap a number to zoom or a heart to log. Stay aware of your surroundings.</p>'
+    +(!light?'<div class="row"><span class="mut">'+(smooth3D?'Smooth 3D · simpler scenery':'Detailed 3D · more scenery')+'</span><button type="button" class="g" data-a="cmpquality">'+(smooth3D?'Use detailed 3D':'Use smooth 3D')+'</button></div>':'')
     +'<div class="cmpwrap">'+stage()
     // right below the map: the picked staircase's Details (one card: the illustration, then everything to log and read),
     // or the list of staircases; nothing in between (owner's request, 2026-10-21)
@@ -384,26 +371,30 @@ function page(){
       :'<div class="row"><button type="button" data-a="cmpgps"'+(V.gps==='wait'?' disabled':'')+'>'+(V.gps==='wait'?'FINDING YOU...':'SHOW WHERE I AM')+'</button>'+(V.me?'<button type="button" class="g" data-a="cmpforget">HIDE MY POSITION</button>':'')+'</div>')
     +(ME.last&&!ME.far&&ME.st==='gps'?nearTxt(ME.last.lat,ME.last.lng,ME.last.accuracy):'')+mine()+(typeof HWCampusMagic!=='undefined'?HWCampusMagic.below():'')
     +(V.err?'<p class="cmpe" role="alert">'+esc(V.err)+' Pick a staircase on the map or in the list instead.</p>':'')+where()+weather()
-    +'<div class="cmpwx"><b>'+ico('map')+' Campus-wide activity</b><p class="mut">Not available. HealthWiz does not collect anyone else\'s location, so there is nothing to show here. Your own visits stay on your device.</p></div></div>'
+    +'</div>'
     +(typeof HWCampusStairs!=='undefined'?HWCampusStairs.html():'')}
 
 /* ---------- actions ---------- */
 const keep=()=>{persist();const y=window.scrollY;render();window.scrollTo(0,y)};
 const toDet=()=>{const e=D0.querySelector('#cmpdet .cmph');if(e)e.focus({preventScroll:true})};
 /** One path for every way of choosing a staircase: a marker, the list, a link in the details, focus(). */
-function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid=id;V.grp=null;V.tab='det';V.vw=true;V.fly=placed(s)&&from!=='restore';V.pop=fresh;if(from==='find')V.q='';if(fresh&&onMap())HWCampusHud.setSize('peek');if(typeof HWStairs!=='undefined')HWStairs.choose(id);
+function pick(id,from){const s=rec(id);if(!s)return;const fresh=V.sid!==id;V.sid=id;V.grp=null;V.tab='det';V.vw=!light;V.fly=placed(s)&&from!=='restore';V.pop=fresh;if(from==='find')V.q='';if(fresh&&onMap())HWCampusHud.setSize('peek');if(typeof HWStairs!=='undefined')HWStairs.choose(id);
   // a heart tapped on the map, or picked in the search on the map: the stop's disc zooms out of it (js/v6-campus-stop.js)
-  const stop=(from==='map'||from==='find')&&placed(s)&&M.st==='ready'&&typeof HWCampusStop!=='undefined';keep();V.pop=false;if(stop)HWCampusStop.open(id);else if(from!=='map'){if(onMap()){const e=$id('cmpstage');if(e)e.scrollIntoView({block:'nearest'})}toDet()}}
+  const stop=(from==='map'||from==='find')&&placed(s)&&M.st==='ready'&&typeof HWCampusStop!=='undefined';if(stop)V.tab='list';keep();V.pop=false;if(stop)HWCampusStop.open(id);else if(from!=='map'){if(onMap()){const e=$id('cmpstage');if(e)e.scrollIntoView({block:'nearest'})}toDet()}}
 // a GPS check-in (js/v6-gps.js) found the staircase the player is at: it becomes the selection, its Details open
 HWEvents.on('activity:checkin',e=>{if(!e||!rec(e.sid))return;V.sid=e.sid;V.grp=null;V.tab='det';V.fly=placed(rec(e.sid));persist();if(S.v==='campus')setTimeout(()=>{if(S.v==='campus')keep()},0)});
 function pickGroup(key){if(!points().some(g=>g.key===key))return;V.grp=key;V.sid=null;V.tab='det';V.fly=false;keep();toDet()}
-acts.cmpworld=()=>{if(why())return;HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
+acts.cmpquality=()=>{if(light)return;meStop(true);unmount();unmount3d();smooth3D=!smooth3D;
+ try{sessionStorage.setItem('hw:campus3d',smooth3D?'smooth':'detail')}catch{}
+ V.vw=false;keep()};
+acts.cmpdimension=()=>{if(light&&!hasGL())return toast('3D needs WebGL. You can still use 2D.');meStop(true);unmount();unmount3d();light=!light;V.skyo=false;V.vw=false;if(V.cam)V.cam.p=light?0:52;keep()};
+acts.cmpworld=()=>{if(why())return;if(!hasGL())return toast('Worldwide needs WebGL.');HWCampusHud.aware(false);meStop(true);unmount();unmount3d();worldView=true;fsClass();keep()};
 acts.cmpkmku=()=>{unmount3d();HWWorldStairs.destroy();worldView=false;keep()};
 acts.cmpgo=()=>go('campus');
-acts.cmppick=d=>worldView?HWWorldStairs.pickCampus(d.id):pick(d.id,d.from==='find'?'find':'list');
+acts.cmppick=d=>worldView?HWWorldStairs.pickCampus(d.id):pick(d.id,'find');
 acts.cmptab=d=>{if(worldView)return HWWorldStairs.closeSheet();V.tab=d.t==='det'?'det':'list';keep();if(V.tab==='list'&&onMap()){const e=$id('cmppane');if(e)e.scrollIntoView({block:'start'})}};
 acts.hudsheetopen=()=>openSheet(null,'half');
-acts.cmpfilt=d=>{if(FILTERS.indexOf(d.f)<0)return;V.f=d.f;keep()};
+acts.cmpfilt=d=>{if(FILTERS.indexOf(d.f)<0)return;V.f=d.f;if(V.f==='near'&&!nearBase()){locate();return}keep()};
 acts.cmpqx=()=>{V.q='';keep();const q=$id('cmpq');if(q)q.focus()};
 acts.cmpclear=()=>{V.sid=V.grp=null;V.tab='list';keep()};
 acts.cmpstair=d=>{if(!rec(d.id))return;pick(d.id,'list');const l=$id('cmplog');if(l)l.scrollIntoView({block:'start'})};
@@ -428,19 +419,19 @@ acts.cmpvwc=d=>{const c=P3.ctl;if(!c)return;const v=d.v;if(v==='left')c.rotateBy
 acts.cmpvwshape=d=>{if(P3.ctl&&SHAPES.some(x=>x[0]===d.shape)){P3.ctl.setShape(d.shape);paintShapes()}};
 acts.cmpforget=()=>{V.me=null;V.err='';if(M.ctl)M.ctl.me(null);keep()};
 // the search filters the list in place, so typing keeps the focus
-D0.addEventListener('input',e=>{if(!e.target||(e.target.id!=='cmpq'&&e.target.id!=='cmpfind'))return;V.q=e.target.value.slice(0,80);persist();const L=shown(),l=$id('cmplist'),c=$id('cmpcount'),r=$id('cmpfindres');
-  if(l)l.innerHTML=items(L);if(c)c.textContent=countTxt(L);if(r)r.innerHTML=findRes();filterMap()});
+D0.addEventListener('input',e=>{if(!e.target||(e.target.id!=='cmpq'&&e.target.id!=='cmpfind'&&e.target.id!=='trailfind'))return;V.q=e.target.value.slice(0,80);persist();const L=shown(),l=$id('cmplist'),c=$id('cmpcount'),r=$id('cmpfindres');
+  if(l)l.innerHTML=items(L);if(c)c.textContent=countTxt(L);if(r)r.innerHTML=findRes();const out=$id('trailresults');if(out)out.innerHTML=findRes();for(const k of ['cmpq','cmpfind','trailfind'])if($id(k)&&$id(k)!==e.target)$id(k).value=V.q;filterMap()});
 // Enter in the search on the map picks the first match
-D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||e.target.id!=='cmpfind')return;const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
-/** Ask for one position (SHOW WHERE I AM only). On campus the nearest placed staircase is selected and the map goes there. */
+D0.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.target||!['trailfind','cmpfind'].includes(e.target.id))return;const b=$id(e.target.id==='trailfind'?'trailresults':'cmpfindres')?.querySelector('[data-a=cmpbuilding]');if(b){e.preventDefault();b.click();return}const f=finds()[0];if(f){e.preventDefault();V.q='';persist();pick(f.id,'find')}});
+// One GPS reading.
 function locate(){const g=navigator.geolocation;V.err='';
-  const fail=m=>{V.gps='';V.err=m;if(S.v==='campus')keep()};
+  const fail=m=>{V.gps='';if(V.f==='near')V.f='all';V.err=m;if(S.v==='campus')keep()};
   if(!window.isSecureContext)return fail('Location needs a secure (https) page.');
   if(!g)return fail('This browser cannot share a location.');
   V.gps='wait';keep();
   g.getCurrentPosition(p=>{V.gps='';const c=p.coords;V.me={lat:c.latitude,lng:c.longitude,acc:c.accuracy||0};
       const P=points(),near=P.map(q=>({q,d:dist(V.me.lat,V.me.lng,q.lat,q.lng)})).sort((a,b)=>a.d-b.d)[0];
-      if(near&&near.d<1500){V.sid=near.q.items[0].id;V.grp=null;V.tab='det';V.fly=true}
+      if(V.f!=='near'&&near&&near.d<1500){V.sid=near.q.items[0].id;V.grp=null;V.tab='det';V.fly=true}
       if(M.ctl&&M.ctl.ready){if(M.ctl.near(V.me.lng,V.me.lat))M.ctl.me({lng:V.me.lng,lat:V.me.lat,accuracy:V.me.acc});else M.ctl.me(null)}
       if(S.v==='campus')keep()},
     e=>fail(e&&e.code===1?'Location permission is off for HealthWiz.':e&&e.code===3?'Finding your position took too long.':'Your position is not available right now.'),
@@ -450,9 +441,12 @@ acts.cmpgps=()=>locate();
 function show(id){if(V.sid===id&&rec(id)){V.grp=null;V.tab='det'}else if(!focus(id))return false; // already selected: the camera stays where it is
   persist();render();const e=$id('cmpcard');if(e)e.scrollIntoView({block:'start'});return true}
 /** Select a staircase from elsewhere (before go('campus')): the map flies to it; with no coordinates, it is not moved. */
-function focus(id){const s=rec(id);if(!s)return false;if(worldView){HWWorldStairs.destroy();worldView=false}V.sid=id;V.grp=null;V.tab='det';V.vw=true;V.fly=placed(s);if(typeof HWStairs!=='undefined')HWStairs.choose(id);persist();if(M.ctl&&S.v==='campus')sync();return true}
+function focus(id){const s=rec(id);if(!s)return false;if(worldView){HWWorldStairs.destroy();worldView=false}V.sid=id;V.grp=null;V.tab='det';V.vw=!light;V.fly=placed(s);if(typeof HWStairs!=='undefined')HWStairs.choose(id);persist();if(M.ctl&&S.v==='campus')sync();return true}
 /** Open the Details tab (the Stairs card and its routes): the logging forms of the selection, or the GPS check-in. */
-function openLog(){V.grp=null;V.tab='det';V.full=false;if(V.sid&&typeof HWStairs!=='undefined')HWStairs.choose(V.sid);persist()}
+function openLog(workout){
+  // Direct study links must work even after a visit to Worldwide with no selected stop.
+  if(workout&&worldView){HWWorldStairs.destroy();worldView=false}
+  V.grp=null;V.tab='det';V.full=false;if(V.sid&&typeof HWStairs!=='undefined')HWStairs.choose(V.sid);persist()}
 
 /* ---------- the page, and its door in the Health Hall (after the Science Laboratory's) ---------- */
 pages.campus=()=>page();

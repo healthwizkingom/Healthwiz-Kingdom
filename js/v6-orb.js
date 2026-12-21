@@ -154,7 +154,7 @@ function section(C,plain){
   boot();
   if(phase==='done'&&!readToday())phase='idle';   // a new day starts unread
   if(phase==='play')return scene('MEDIUS READS THE ORB','Medius is reading your logged habits…','<button type="button" class="g" data-a="orbskip">SKIP ANIMATION</button>');
-  if(phase==='idle')return scene('THE HEALTH ORB','Medius can read your logged habits in the orb and reveal your next steps. Your score and what it is made of appear after the reading, together with plain advice for each area.',
+  if(phase==='idle')return scene('THE HEALTH ORB','Medius can read your logged habits in the orb and reveal your next steps. Read the orb or show recommendations to see the breakdown and advice for each area.',
     '<button type="button" data-a="orbgo">READ MY HEALTH ORB</button><button type="button" class="g" data-a="orbshow">SHOW RECOMMENDATIONS</button>');
   const when=HWScore.K.win()==='day'?'today':'the last 7 days',f=fresh;let i=0;
   const html='<section class="v6o'+(f?' fresh':'')+'" id="v6o" aria-labelledby="v6oh"><div class="v6oh"><h3 id="v6oh" tabindex="-1">'+HWPixel.icon('scroll')+' YOUR HEALTH QUESTS</h3>'

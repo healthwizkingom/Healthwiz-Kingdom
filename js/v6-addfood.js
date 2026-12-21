@@ -52,22 +52,22 @@ const r1=v=>Math.round(v*10)/10,fmt=v=>v==null?'–':(Math.round(v*10)/10).toLoc
 // step: ask (what did you eat?) | guess (his web estimate) | pick, portion (the canteen menu) | done
 const W0=()=>({fx:null,tired:0,sk:'',step:'ask',food:'',res:null,items:[],unknown:0,note2:'',
   q:'',busy:0,err:'',menu:[],sel:null,n:1,name:'',meal:'',done:null});
-const W=W0(),reset=()=>{clearTimeout(tt);clearTimeout(ft);Object.assign(W,W0())};
+const W=W0(),reset=()=>{clearPhoto();clearTimeout(tt);clearTimeout(ft);Object.assign(W,W0())};
 const CL=()=>typeof HWCloud!=='undefined'?HWCloud:null,signed=()=>{const c=CL();return!!(c&&c.who())};
 
 /* ---------- 1. his search: Gemini with Google Search, through the food-guess Edge Function ---------- */
-const AIERR={offline:'You are offline, so I cannot search the web.',nokey:'My web search is not set up on the server yet.',
+const AIERR={age:'AI estimates are for adults (18+).',offline:'You are offline, so I cannot search the web.',nokey:'My web search is not set up on the server yet.',
   busy:'The web search is busy right now.',limit:'That is a lot of searching for one hour!',ai:'My web search came back muddled.',signin:'Sign in so I can search the web for any food.'};
 async function ball(){const c=CL();if(!c||!c.who())throw{code:'signin'};if(navigator.onLine===false)throw{code:'offline'};
   try{return await c.api('/functions/v1/food-guess',{method:'POST',body:{food:W.food},ms:45000})}
-  catch(e){const b=e.body||{};throw{code:e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai'}}}
-async function webSearch(){W.busy=1;W.err='';W.unknown=0;W.note2='';W.step='ask';draw();
-  try{const r=await ball();W.busy=0;
+  catch(e){const b=e.body||{};throw{code:b.error==='age'?'age':e.code==='net'?'offline':e.status===401||e.code==='auth'?'signin':e.status===429?'limit':b.error==='nokey'||e.code==='setup'?'nokey':b.error==='busy'?'busy':'ai'}}}
+async function webSearch(){if(W.busy)return;const ticket=++generation;W.busy=1;W.err='';W.unknown=0;W.note2='';W.step='ask';draw();
+  try{const r=await ball();if(ticket!==generation)return;W.busy=0;
     if(r&&r.result&&Array.isArray(r.result.items)&&r.result.items.length){W.res=r.result;W.items=r.result.items.map(i=>({label:i.label,x:1,v:i}));W.name='';W.step='guess'}
     else if(r&&r.unknown)W.unknown=1;
     else throw{code:'ai'}
     draw()}
-  catch(e){W.busy=0;W.note2=(AIERR[e.code]||AIERR.ai)+' I can still look at the canteen menu.';search()}}
+  catch(e){if(ticket!==generation)return;W.busy=0;W.note2=(AIERR[e.code]||AIERR.ai)+' I can still look at the canteen menu.';search()}}
 /** One part's values after the player's adjustment (x: 0 to 4 times what he found). */
 function itemVal(it){const v=it.v,x=it.x,m=k=>v[k]==null?null:v[k]*x;return{g:v.g==null?null:v.g*x,kcal:v.kcal*x,p:m('p'),c:m('c'),f:m('f'),na:m('na'),k:m('k'),mg:m('mg'),trp:m('trp'),caf:m('caf')}}
 // sodium, potassium, magnesium, tryptophan and caffeine (mg): a total only when a part gave the number; null means no search result had it.
@@ -143,8 +143,11 @@ function director(){const bad=W.step==='guess'&&W.items.some(i=>i.v&&i.v.chk),co
   return{pose:'happy',face:'happy',fx:'bob',prop:''}}
 const mood=()=>{const m=director();return[m.pose,m.face]};
 function say(){if(W.step==='done')return'Whoa, it worked! I mean... of course it worked. Your food is logged.';
+  if(W.step==='photo')return W.busy?'One moment, I am checking your meal.':'Show me your plate. You can adjust each portion before saving.';
+  if(W.step==='guess'&&W.res?.photo)return 'Check every item. Use minus twice to leave out a full portion.';
   if(W.busy)return'Searching the great web of knowledge... one moment!';
   if(W.err)return W.err;if(W.unknown)return'Hmm... that does not sound like a food or a drink to me. Try again?';
+  if(W.step==='guess'&&W.res?.searched===false)return 'Web sources are unavailable. Check this estimate before logging.';
   if(W.step==='guess'){const m=director();
     if(W.fx&&W.fx.k==='adj')return'Changing the amount... about '+totals().kcal+' kcal now!';
     if(m.face==='confused')return'Hmm, some numbers do not add up. Check the marked parts!';
@@ -182,42 +185,169 @@ function rest(){clearTimeout(tt);if(W.step==='ask'&&!W.busy&&!W.tired)tt=setTime
 const fxFor=(k,ms)=>{W.fx={k};clearTimeout(ft);ft=setTimeout(()=>{if(W.fx&&W.fx.k===k){W.fx=null;patch()}},ms)};
 
 /* ---------- the steps ---------- */
+// Only the resized JPEG lives in memory. Never put a picture in the food log or cloud save.
+let photo='',generation=0,preparing=false;
+let retryAt=0,retryTimer,photoOwner=null;
+function secondsLeft(){return Math.max(0,Math.ceil((retryAt-Date.now())/1000))}
+function retryClock(){
+ clearTimeout(retryTimer);
+ if(!photo||W.step!=='photo'||W.busy)return;
+ if(photoOwner!==CL()?.who()){clearPhoto();W.err='';draw();return}
+ const btn=D.querySelector('#awscan [data-a=awsend]'),left=secondsLeft();
+ if(btn){btn.disabled=left>0;btn.textContent=left?'TRY AGAIN IN '+left+'s':'TRY AGAIN'}
+ if(left)retryTimer=setTimeout(retryClock,500);
+}
+function clearPhoto(){clearTimeout(retryTimer);retryAt=0;photoOwner=null;generation++;photo='';preparing=false}
+function bringScan(){D.getElementById('awscan')?.scrollIntoView({block:'start'})}
+function scanPane(){
+ if(photoOwner&&photoOwner!==CL()?.who()){clearPhoto();W.err=''}
+ const retryButton=retryAt?'<button type="button" data-a="awsend"'+(secondsLeft()?' disabled':'')+'>'+(secondsLeft()?'TRY AGAIN IN '+secondsLeft()+'s':'TRY AGAIN')+'</button>':'';
+ const demo=location.pathname.endsWith('/demo.html');
+ const sources='<div class="awsource"><button type="button" data-a="awcamera">Camera</button><button type="button" class="g" data-a="awgallery">Gallery</button></div><input hidden id="awcam" type="file" accept="image/*" capture="environment"><input hidden id="awfile" type="file" accept="image/*">';
+ const hint=demo?'Demo only. Photos stay on this device.':signed()?'Choose a clear photo of your plate.':'Take a photo now. Sign in only when you want to analyse it. Your photo stays on this device until then.';
+ const action=!signed()?'<p>Photo ready. Keep this page open and enter the code from your email here.</p><button type="button" data-a="awlogin">SIGN IN TO ANALYSE</button>':!navigator.onLine?'<p>Offline. Reconnect to analyse.</p>':(demo?'<p>Fixed demo result. Your photo stays on this device.</p>':'<p>18+ only. Keep faces and personal details out of the frame. Analyse sends this resized photo to Google Gemini via HealthWiz. Google may use it to improve its services. Only send food photos you have permission to share.</p>')+(retryButton||'<button type="button" data-a="awsend">'+(demo?'SHOW DEMO RESULT':'ANALYSE PHOTO')+'</button>');
+ return '<section class="awscan" id="awscan" aria-label="Scan food"><h3>'+ico('camera')+' SCAN FOOD</h3>'
+   +(W.busy?'<p role="status">Luke is checking the portions…</p>':preparing?'<p role="status">Preparing photo…</p>':photo?
+     '<img alt="Meal preview" src="'+photo+'">'+action+'<button type="button" class="g" data-a="awretake">Retake</button>':
+     '<p>'+hint+'</p>'+sources)
+   +(W.err?'<p role="alert">'+esc(W.err)+'</p>':'')
+   +'<button type="button" class="g" data-a="awmore">'+(W.busy?'Dismiss':'Back to food search')+'</button></section>';
+}
+acts.awscan=()=>{if(W.busy)return;reset();S.cf=1;W.step='photo';render();bringScan()};
+acts.awlogin=()=>HWAccount.open(()=>{if(W.step==='photo'){draw();bringScan()}});
+acts.awretake=()=>{clearPhoto();W.err='';draw();bringScan()};
+window.addEventListener('online',()=>{if(W.step==='photo'&&!W.busy)draw()});
+acts.awcamera=()=>D.getElementById('awcam')?.click();
+acts.awgallery=()=>D.getElementById('awfile')?.click();
+D.addEventListener('change',async e=>{
+ const input=e.target;
+ if(input.matches('[data-aw-kind]')&&W.step==='guess'&&W.res?.photo){
+   const item=W.items[input.dataset.awKind];
+   if(!item)return;
+   item.fv=input.value;
+   keepName();draw();
+   const panel=D.getElementById('awproduce');
+   if(panel){panel.open=true;panel.querySelectorAll('select')[+input.dataset.row]?.focus({preventScroll:true})}
+   return;
+ }
+ if(!['awcam','awfile'].includes(input.id)||W.step!=='photo')return;
+ const file=input.files?.[0];if(!file)return;
+ const ticket=++generation;preparing=true;W.err='';draw();
+ let url;
+ try{
+   if(file.size>20*1024*1024||!/^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(file.type))throw Error();
+   const img=new Image();url=URL.createObjectURL(file);img.src=url;await img.decode();
+   if(ticket!==generation)return;
+   const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+   const cv=D.createElement('canvas');cv.width=Math.max(1,Math.round(img.naturalWidth*scale));cv.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   const ctx=cv.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0,cv.width,cv.height);
+   const jpg=cv.toDataURL('image/jpeg',.8);
+   if(!jpg.startsWith('data:image/jpeg;base64,')||jpg.length>1999990)throw Error();
+   photo=jpg;
+ }catch{if(ticket===generation)W.err='Cannot open that photo. Try a JPEG or PNG under 20 MB.'}
+ finally{if(url)URL.revokeObjectURL(url);if(ticket===generation){preparing=false;draw();bringScan()}}
+});
+acts.awsend=async()=>{
+ if(W.busy||!photo||W.step!=='photo'||secondsLeft())return;
+ const uid=CL()?.who(),ticket=++generation;
+ if(!uid||photoOwner&&uid!==photoOwner){clearPhoto();draw();return}
+ if(!navigator.onLine){W.err='Offline. Reconnect to retry.';draw();return}
+ let retain=false;
+ clearTimeout(retryTimer);retryAt=0;
+ W.busy=1;W.err='';draw();
+ try{
+   const r=await CL().api('/functions/v1/food-scan',{method:'POST',body:{mime:'image/jpeg',image:photo.split(',')[1]},ms:45000});
+   if(ticket!==generation)return;
+   if(uid!==CL()?.who()){reset();draw();return}
+   if(r?.unknown)W.err='No clear meal found. Try a closer photo in good light.';
+   else if(r?.result?.items?.length){
+     W.res={...r.result,photo:true,searched:false};W.food=W.res.name;
+     W.items=W.res.items.map(v=>({label:v.label,x:1,v,fv:photoKind(v.label)}));W.step='guess';
+   }else throw Error();
+ }catch(e){
+   if(ticket!==generation)return;
+   if(uid!==CL()?.who()){reset();draw();return}
+   if(e.status===503&&e.body?.error!=='nokey'||e.code==='timeout'||e.code==='net'){
+     retain=true;photoOwner=uid;
+     const delay=Math.max(1,Math.min(120,Number(e.body?.retry)||(e.status===503?60:3)));
+     retryAt=Date.now()+delay*1000;
+     W.err=(e.status===503?'Scanner busy.':'Connection interrupted.')+' Keep this screen open to retry the same photo. Nothing has been logged.';
+   }else W.err=e.body?.error==='age'?'AI scans are for adults (18+). Use the canteen menu or log by hand.':e.status===401?'Sign in again to scan.':e.status===429?'Scan limit reached. Try later or use the menu.':
+     e.status===503?'Scanner setup needs attention. Use food search for now.':
+     'Could not analyse this photo. Try a clearer picture or use food search.';
+ }finally{
+   if(ticket===generation){if(!retain)clearPhoto();W.busy=0;draw();if(retain)retryClock();(D.getElementById('awcard')||D.getElementById('awscan'))?.scrollIntoView({block:'start'})}
+ }
+};
+HWEvents.on('page:viewed',e=>{if(e?.view!=='food'&&(W.step==='photo'||W.res?.photo||W.busy))reset()});
+
 function askBox(){const on=signed();
   return '<label for="awq"><b>What did you eat?</b> <small class="mut">Food, portion, and anything extra or left out</small></label>'
     +'<div class="row awq"><input id="awq" type="search" autocomplete="off" maxlength="200" placeholder="e.g. nasi lemak, big plate, extra fried chicken, no sambal" value="'+esc(W.q)+'">'
     +'<button type="button" data-a="awgo"'+(W.busy?' disabled':'')+'>SEARCH</button></div>'
-    +'<small class="mut">'+(on?'He searches the web with Google Gemini for real nutrition data, then shows his estimate and his sources.'
+    +'<small class="mut">'+(on?'18+ only. Google may review food searches. Enter food and portions only.'
       :'Signed out: he can only look at the Kolej MARA Kulim canteen menu. Sign in so he can search the web for any food.')+'</small>'
     +(W.note2?'<p class="mut awnote">'+esc(W.note2)+'</p>':'')}
-function askStep(){return askBox()+(W.busy&&W.step==='ask'?'<p class="mut">Searching for <b>'+esc(W.food)+'</b>... this can take a few seconds.</p>':'')
+function askStep(){return (W.busy?'':'<button type="button" class="awscanbtn" data-a="awscan">'+ico('camera')+' SCAN FOOD</button>')+askBox()+(W.busy&&W.step==='ask'?'<p class="mut">Searching for <b>'+esc(W.food)+'</b>... this can take a few seconds.</p>':'')
   +(W.step==='pick'?pickList():'')+(signed()&&!W.busy&&W.step==='ask'?'<div class="row"><button type="button" class="g sm" data-a="awsearch">SEARCH THE CANTEEN MENU</button></div>':'')}
 const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(_){return''}};
 /** The web estimate: the total, the parts (adjustable), how sure he is, and every source he used. */
+// Suggest only clearly identified produce. Avoid treating soup, juice or
+// a mixed dish's full weight as fruit/vegetables. Users can correct labels.
+function photoKind(label){
+ const n=String(label).trim().toLowerCase();
+ if(/^(kurma|kismis|dates?|raisins?)$/.test(n))return 'dried';
+ if(/^(epal|oren|tembikai|nenas|nanas|jambu|betik|pisang|mangga|buah naga|watermelon|apple|orange|banana|papaya|pineapple|guava|mango|dragon fruit|mixed fruit)( merah| hijau| susu| batu| berangan| slices?)?$/.test(n))return 'fruit';
+ if(/^(sayur( campur| hijau)?|sawi|kangkung|timun|bayam|kobis|kubis|brokoli|lobak merah|tomato|mixed vegetables|vegetables|cucumber|spinach|cabbage|broccoli|carrots?|lettuce)$/.test(n))return 'veg';
+ return '';
+}
+function mealParts(){
+ const parts=[],fvKinds=[];
+ W.items.forEach(i=>{
+   if(!i.x)return;
+   const v=itemVal(i);
+   parts.push([i.label,v.g==null?null:r1(v.g),Math.round(v.kcal),i.v.src||'']);
+   fvKinds.push(i.fv||'');
+ });
+ return W.res?.photo?{parts,fvKinds}:{parts};
+}
+function produceReview(edit){
+ const {parts,fvKinds}=mealParts();
+ const foods=HWScore.photoFoods(parts,fvKinds);
+ const total=r1(foods.reduce((s,f)=>s+f.portions,0));
+ const summary='Fruit &amp; veg · '+total+' estimated portion'+(total===1?'':'s');
+ if(!edit)return '<p>'+summary+'</p>';
+ const choices=[['','Not counted'],['fruit','Fruit'],['veg','Vegetable'],['dried','Dried fruit']];
+ let row=0;
+ return '<details id="awproduce"><summary>'+summary+' · Review</summary><p>Count only fruit or vegetable pieces. Leave mixed dishes, soups and drinks uncounted. Items without a weight need a separate produce entry.</p>'
+  +W.items.map((it,i)=>!it.x?'':'<label>'+esc(it.label)+(itemVal(it).g>0?'<select data-aw-kind="'+i+'" data-row="'+row+++'">'+choices.map(([k,label])=>'<option value="'+k+'"'+(it.fv===k?' selected':'')+'>'+label+'</option>').join('')+'</select>':' · weight unknown, not counted')+'</label>').join('')+'</details>';
+}
 function guessCard(){const t=totals(),edit=W.step==='guess',r=W.res||{};
   const rows=W.items.map((it,i)=>{const v=itemVal(it),off=!it.x;
     return '<li class="awpart'+(off?' off':'')+'"><div><b>'+esc(it.label)+'</b><small>'+(off?'left out':v.g?fmt(v.g)+' g':'')+(it.x!==1&&!off?' ('+fmt(it.x)+' × what I found)':'')+'</small></div><span class="awpk">'+(off?'0':Math.round(v.kcal))+' kcal</span>'
       +(edit?'<span class="awadj"><button type="button" class="g sm" data-a="awadj" data-i="'+i+'" data-d="-1" aria-label="Less '+esc(it.label)+'">−</button><button type="button" class="g sm" data-a="awadj" data-i="'+i+'" data-d="1" aria-label="More '+esc(it.label)+'">+</button></span>':'')
       +(off?'':'<small class="awps">P '+fmt(v.p)+' g · C '+fmt(v.c)+' g · F '+fmt(v.f)+' g</small>'
-        +'<small class="awps awref">'+(it.v.src?'Source: <b>'+esc(it.v.src)+'</b>':'<b>No source found: his own estimate</b>')+(it.v.basis?'. '+esc(it.v.basis):'')+'</small>'
+        +'<small class="awps awref">'+(r.photo?'Estimated from the photo':it.v.src?'Source: <b>'+esc(it.v.src)+'</b>':'<b>No source found: his own estimate</b>')+(it.v.basis?'. '+esc(it.v.basis):'')+'</small>'
         +(MINERALS.some(k=>it.v[k]!=null)&&(it.v.nsrc||it.v.src)?'<small class="awps awref">Nutrients: <b>'+esc(it.v.nsrc||it.v.src)+'</b>'+(it.v.nm==='similar'?' (a similar food: the closest match)':'')+'</small>':'')
         +(it.v.chk?'<small class="awps awwarn">Check this one: its calories do not match its protein, carbohydrate and fat (4 × P + 4 × C + 9 × F = '+Math.round(4*(it.v.p||0)+4*(it.v.c||0)+9*(it.v.f||0))+' kcal).</small>':''))+'</li>'}).join('');
   const nosrc=W.items.filter(i=>i.x&&!i.v.src).length;
   const src=(r.sources||[]).map(s=>'<li><a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">'+esc(s.title||host(s.url))+'</a></li>').join('');
   return '<div class="awcard awguessc'+(W.step==='done'?' reveal':'')+'" id="awcard"><small>'+esc(r.name||W.food)+(r.portion?' · '+esc(r.portion):'')+'</small><b class="awbig">about '+t.kcal+' kcal</b>'
-    +'<table class="awtab"><tbody><tr><th scope="row">Protein</th><td>'+fmt(t.p)+' g</td></tr><tr><th scope="row">Carbohydrate</th><td>'+fmt(t.c)+' g</td></tr><tr><th scope="row">Fat</th><td>'+fmt(t.f)+' g</td></tr>'+MINERALS.map((k,i)=>[['Sodium','Potassium','Magnesium','Tryptophan','Caffeine'][i],t[k]]).filter(([n,v])=>n!=='Caffeine'||v!=null).map(([n,v])=>mineralRow(n,v)).join('')+'</tbody></table>'
+    +'<table class="awtab"><tbody><tr><th scope="row">Protein</th><td>'+fmt(t.p)+' g</td></tr><tr><th scope="row">Carbohydrate</th><td>'+fmt(t.c)+' g</td></tr><tr><th scope="row">Fat</th><td>'+fmt(t.f)+' g</td></tr>'+(r.photo?[]:MINERALS).map((k,i)=>[['Sodium','Potassium','Magnesium','Tryptophan','Caffeine'][i],t[k]]).filter(([n,v])=>n!=='Caffeine'||v!=null).map(([n,v])=>mineralRow(n,v)).join('')+'</tbody></table>'
     +'<ul class="awparts">'+rows+'</ul>'
+    +(r.photo?produceReview(edit):'')
     +(r.note?'<p class="mut">'+esc(r.note)+'</p>':'')
-    +'<p class="mut awhow"><b>AI estimate</b> by Google Gemini'+(r.searched===false?' from its own knowledge (the web search was not available)':' from web sources')+', not a measurement. How sure: <b>'+esc(r.confidence||'low')+'</b>.'+(nosrc?' '+nosrc+' part'+(nosrc>1?'s have':' has')+' no source and '+(nosrc>1?'are':'is')+' his own estimate.':'')+' It can be wrong: check the sources, and adjust any part with − and +.</p>'
-    +(src?'<p class="awsrch"><b>Where he found it</b></p><ul class="awsrcs">'+src+'</ul>':'<p class="mut">No web sources came back for this one.</p>')
+    +(r.photo?'<p class="mut awhow"><b>AI photo estimate</b> · Portions, cooking oil and sauces can change the total.</p>':'<p class="mut awhow"><b>AI estimate</b> by Google Gemini'+(r.searched===false?' from its own knowledge (the web search was not available)':' from web sources')+', not a measurement. How sure: <b>'+esc(r.confidence||'low')+'</b>.'+(nosrc?' '+nosrc+' part'+(nosrc>1?'s have':' has')+' no source and '+(nosrc>1?'are':'is')+' his own estimate.':'')+' It can be wrong: check the sources, and adjust any part with − and +.</p>')
+    +(r.photo?'':src?'<p class="awsrch"><b>Where he found it</b></p><ul class="awsrcs">'+src+'</ul>':'<p class="mut">No web sources came back for this one.</p>')
     +(r.suggest&&edit?'<iframe class="awsugg" title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="'+esc(r.suggest)+'"></iframe>':'')+'</div>'}
-function guessStep(){return askBox()+guessCard()
+function guessStep(){return (W.res?.photo?'<h3>REVIEW YOUR PLATE</h3><p>Adjust portions in half servings. Set an item to zero to leave it out. You can log additional foods separately.</p>':askBox())+guessCard()
   +'<label>Name<input id="awname" maxlength="60" value="'+esc(W.name||(W.res&&W.res.name)||W.food)+'"></label>'
   +'<label>Meal<select id="awmeal">'+MEALS.map(m=>'<option value="'+m[0]+'"'+((W.meal||S.meal)===m[0]?' selected':'')+'>'+esc(m[1]||m[0])+'</option>').join('')+'</select></label>'
-  +'<div class="row"><button type="button" data-a="awlog"'+(W.items.some(i=>i.x)?'':' disabled')+'>LOG IT</button><button type="button" class="g" data-a="awsearch">SEARCH THE CANTEEN MENU</button></div>'
-  +'<small class="mut">Nothing is saved until you log it. Not right? Change the words above and search again.</small>'}
+  +'<div class="row"><button type="button" data-a="awlog"'+(W.items.some(i=>i.x)?'':' disabled')+'>'+(W.res?.photo?'CONFIRM &amp; LOG</button><button type="button" class="g" data-a="awscan">RETAKE</button><button type="button" class="g" data-a="awmore">CANCEL</button>':'LOG IT</button><button type="button" class="g" data-a="awsearch">SEARCH THE CANTEEN MENU</button>')+'</div>'
+  +'<small class="mut">Nothing is saved until you log it.</small>'}
 function doneStep(){return(W.done&&W.done.est?guessCard():card())+'<div class="row"><button type="button" data-a="awmore">ADD ANOTHER FOOD</button><button type="button" class="g" data-a="awclose">DONE</button></div>'}
 
-function body(){if(W.step==='done')return doneStep();if(W.step==='portion')return portionStep();if(W.step==='guess')return guessStep();return askStep()}
+function body(){if(W.step==='photo')return scanPane();if(W.step==='done')return doneStep();if(W.step==='portion')return portionStep();if(W.step==='guess')return guessStep();return askStep()}
 function wizard(){return '<div class="card awcardo" id="awiz"><h3 class="awh"><span>'+ico('food')+' ADD MORE FOOD</span><span class="awav" role="img" aria-label="Luke"></span></h3>'+scene()+'<div id="awbody">'+body()+'</div></div>'}
 function draw(){const el=D.getElementById('awiz');if(!el)return;const f=D.activeElement&&D.activeElement.id;W.sk=JSON.stringify(director())+say();el.outerHTML=wizard();const n=f&&D.getElementById(f);if(n)n.focus();rest()}
 
@@ -227,11 +357,11 @@ acts.awgo=()=>{const i=D.getElementById('awq');W.q=i?i.value:W.q;const f=String(
   if(!f){W.err='Tell me what you ate first, for example: nasi lemak, big plate, no sambal.';draw();return}
   W.food=f;W.err='';W.note2='';if(signed())webSearch();else{W.note2='Sign in so I can search the web for any food. Here is the canteen menu.';search()}};
 acts.awadj=d=>{keepName();const it=W.items[+d.i];if(!it)return;it.x=Math.max(0,Math.min(4,r1(it.x+(+d.d)*.5)));fxFor('adj',1500);draw()};
-acts.awlog=()=>{keepName();const t=totals(),r=W.res;if(!r||!W.items.some(i=>i.x))return;const name=String(W.name||r.name||W.food).trim().slice(0,60)||W.food,meal=W.meal||S.meal;
+acts.awlog=()=>{if(W.step!=='guess')return;keepName();const t=totals(),r=W.res;if(!r||!W.items.some(i=>i.x))return;const name=String(W.name||r.name||W.food).trim().slice(0,60)||W.food,meal=W.meal||S.meal;
   const w=HWWhen.stamp({sig:'aw'+name+t.kcal});if(!w)return;
-  const parts=W.items.filter(i=>i.x).map(i=>{const v=itemVal(i);return[i.label,v.g==null?null:r1(v.g),Math.round(v.kcal),i.v.src||'']});
-  add('food',t.kcal,{name,por:r.portion||'Wizard\'s web estimate',qty:1,meal,src:'Luke web search (Google Gemini)',custom:1,db:'est',how:r.searched===false?'ai':'web',g:t.g,
-    p:t.miss?'':t.p,c:t.miss?'':t.c,f:t.miss?'':t.f,na:t.na,k:t.k,mg:t.mg,trp:t.trp,caf:t.caf,fb:'',parts,refs:(r.sources||[]).slice(0,5).map(s=>s.url)},'',w.d,w.t,10,'Food logged');
+  const components=mealParts();
+  add('food',t.kcal,{name,por:r.portion||'Wizard\'s web estimate',qty:1,meal,src:r.photo?'Luke photo estimate (Google Gemini)':r.searched===false?'Luke AI estimate (Google Gemini)':'Luke web search (Google Gemini)',custom:1,db:'est',how:r.searched===false?'ai':'web',g:t.g,
+    p:t.miss?'':t.p,c:t.miss?'':t.c,f:t.miss?'':t.f,na:t.na,k:t.k,mg:t.mg,trp:t.trp,caf:t.caf,fb:'',...components,refs:(r.sources||[]).slice(0,5).map(s=>s.url)},'',w.d,w.t,10,'Food logged');
   HWWhen.saved(w,'Food');W.step='done';W.done={est:1};const y=window.scrollY;render();window.scrollTo(0,y)};
 // the canteen menu
 acts.awsearch=()=>{const i=D.getElementById('awq');W.q=i?i.value:W.q;search()};
@@ -252,10 +382,10 @@ acts.awmore=()=>{reset();draw();const i=D.getElementById('awq');if(i)i.focus()};
 acts.awclose=()=>{reset();S.cf=0;render()};
 D.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.id==='awq'){e.preventDefault();acts.awgo()}});
 D.addEventListener('input',e=>{const t=e.target;if(!t)return;if(t.id==='awq'){W.q=t.value;W.tired=0;if(W.step==='ask'&&!W.busy){if(t.value.trim())fxFor('type',1800);else{W.fx=null;clearTimeout(ft)}patch()}rest()}else if(t.id==='awname')W.name=t.value});
-{const o=acts.cf;acts.cf=function(){if(!S.cf)reset();return o.apply(this,arguments)}}
-HWEvents.on('data:reset',()=>{clearTimeout(tt);clearTimeout(ft)});
+{const o=acts.cf;acts.cf=function(){reset();return o.apply(this,arguments)}}
+HWEvents.on('data:reset',reset);
 /* ---------- on the Nutrition page: above the original custom form, while ADD MORE FOOD is open ---------- */
-{const p=pages.food;pages.food=function(){const h=p.apply(this,arguments);if(!S.cf)return h;const k=h.indexOf('<div class="card"><h3>CUSTOM FOOD</h3>');
+{const p=pages.food;pages.food=function(){const h=p.apply(this,arguments).replace('<button data-a="cf"', '<button type="button" class="awscanbtn" data-a="awscan">'+ico('camera')+' SCAN FOOD</button><button data-a="cf"');if(!S.cf)return h;const k=h.indexOf('<div class="card"><h3>CUSTOM FOOD</h3>');
   return k<0?h:h.slice(0,k)+wizard()+h.slice(k).replace('<h3>CUSTOM FOOD</h3>','<h3>CUSTOM FOOD</h3><p class="mut awor">Already know the numbers? Type them yourself:</p>')}}
 // in the log: a Wizard's estimate (and an entry saved by an earlier version) reads as such, not as "Custom Food" with values "by you"
 {const o=desc;desc=function(e){let h=o.apply(this,arguments);const db=e&&e.c==='food'&&e.m&&e.m.db;if(!db)return h;
@@ -265,6 +395,15 @@ HWEvents.on('data:reset',()=>{clearTimeout(tt);clearTimeout(ft)});
 {const o=emac;emac=function(e){const x=o.apply(this,arguments);return x&&e&&e.m&&e.m.db==='est'?{...x,est:1}:x}}
 
 HWUI.css('addfood',`
+@media(max-width:480px){#awcard .awpart{grid-template-columns:minmax(0,1fr) auto}#awcard .awadj{grid-column:1/-1}}
+.awscanbtn,.awscan button{min-height:46px;width:100%;margin:6px 0;white-space:normal}
+.awscan{padding:12px;background:var(--p2);border:2px solid var(--ln);box-shadow:var(--px-bevel);scroll-margin-top:16px}
+.awscan img{display:block;max-height:250px;width:100%;object-fit:contain;image-rendering:auto}
+.awscan p{font:15px/1.5 var(--fn);overflow-wrap:anywhere}
+.awscan input[hidden]{display:none}.awsource{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.awscan [role=alert]{border-inline-start:4px solid var(--gold);padding:8px}
+#awcard{scroll-margin-top:16px;overflow-wrap:anywhere}
+
 .awscene{position:relative;line-height:0;border-radius:14px;overflow:hidden;border:1px solid var(--edge,var(--ln));margin:4px 0 10px;box-shadow:0 0 18px rgba(139,92,240,.3)}
 .awscene{aspect-ratio:4/3}.awroom{display:block;width:100%;height:100%;object-fit:cover;image-rendering:auto}   /* his room is a painting, drawn smoothed */
 .awfig{position:absolute;left:50%;margin-left:-37.5%;top:2%;height:150%;aspect-ratio:2/3;background:url(${POSE}) no-repeat;background-size:${POSES.length*100}% 100%;image-rendering:auto;transform-origin:50% 0;
@@ -307,8 +446,12 @@ html.hw-rm .awscene::before,html.hw-rm .awscene::after,html.hw-q-performance .aw
 .awsugg{display:block;width:100%;height:76px;border:0;border-radius:10px;background:#fff;margin-top:6px}.awhow{margin-top:8px}.awref{color:var(--text,inherit);opacity:.9}.awwarn{color:var(--red,#ff8a7e);font-weight:bold}
 .awcard{border:2px solid #f6c94f;border-radius:14px;padding:10px;margin:10px 0;background-color:var(--p2);box-shadow:0 0 16px rgba(246,201,79,.25)}.awcard>b{display:block}.awcard>small{color:var(--mut)}
 .awbig{font-size:26px;margin:2px 0}
-.awparts{list-style:none;padding:0;margin:8px 0}.awpart{display:grid;grid-template-columns:1fr auto auto;gap:4px 8px;align-items:center;padding:6px 0;border-top:1px solid var(--edge,var(--ln))}
+.awparts{list-style:none;padding:0;margin:8px 0}.awpart{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 8px;align-items:center;padding:6px 0;border-top:1px solid var(--edge,var(--ln))}
 .awpart>div small{display:block;color:var(--mut)}.awpart.off{opacity:.55}.awpk{font-weight:bold;white-space:nowrap}.awadj{display:flex;gap:4px}.awadj button{min-width:44px;min-height:44px;margin:0;padding:0 10px}
+#awproduce{margin:10px 0;text-align:left;border-block:1px solid var(--ln);font-size:15px}
+#awproduce summary{min-height:44px;padding:12px 0;cursor:pointer;font-weight:bold}
+#awproduce label{display:block;margin:8px 0;overflow-wrap:anywhere}
+#awproduce select{display:block;min-height:44px;width:100%}
 .awps{grid-column:1/-1;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
 .awcard.reveal{animation:awreveal .7s steps(4) both}@keyframes awreveal{from{transform:scale(.6) rotate(-6deg);opacity:0;box-shadow:0 0 40px #63e6dc}}
 .awlist{list-style:none;margin:8px 0;padding:0}.awres{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;margin:4px 0;min-height:44px}.awres small{color:var(--mut);font-weight:normal}

@@ -35,9 +35,9 @@ const no=(code,x)=>Object.assign(new Error(code),{code},x||{});
 async function ask(msgs,crisis){const c=C();
   if(!c||!c.who())throw no('signin');
   if(navigator.onLine===false)throw no('offline');
-  const name=((st.p&&st.p.name)||'').trim().slice(0,20)||'traveller';
-  let d;try{d=await c.api('/functions/v1/medius-chat',{method:'POST',body:{name,messages:msgs.map(m=>({role:m.role,content:m.content}))},ms:30000})}
+  let d;try{d=await c.api('/functions/v1/medius-chat',{method:'POST',body:{messages:msgs.map(m=>({role:m.role,content:m.content}))},ms:30000})}
   catch(e){const b=e.body||{};
+    if(b.error==='age')throw no('age');
     throw e.code==='net'?no('offline'):e.status===429&&b.error==='limit'?no('limit',{scope:b.scope,retry:+b.retry||0}):e.status===401||e.code==='auth'?no('signin')
       :b.error==='busy'?no('busy'):b.error==='nokey'||b.error==='setup'||e.code==='setup'?no('nokey'):no('ai')}
   const p=parse(d&&d.reply);if(!p.text)throw no('ai');
@@ -45,20 +45,21 @@ async function ask(msgs,crisis){const c=C();
   return{text:p.text,mood:safe(p.mood,crisis||help||CRISIS.test(last)),help}}
 const mins=s=>Math.max(1,Math.round(s/60)),hrs=s=>Math.max(1,Math.round(s/3600));
 function askError(e){const k=e&&e.code;let m;
-  if(k==='limit')m=e.scope==='day'?'Medius has listened to many words today and needs his rest. He will be ready again in about '+(e.retry>5400?hrs(e.retry)+' hours':mins(e.retry)+' minutes')+'.'
+  if(k==='age')m='AI chat is for adults (18+). Breathing exercises and support contacts are still available.';
+  else if(k==='limit')m=e.scope==='day'?'Medius has listened to many words today and needs his rest. He will be ready again in about '+(e.retry>5400?hrs(e.retry)+' hours':mins(e.retry)+' minutes')+'.'
     :'Medius has listened to many words this hour and needs a little rest. He will be ready again in about '+mins(e.retry||600)+' minute'+(mins(e.retry||600)===1?'':'s')+'.';
   else m={signin:'Sign in to talk with Medius. The breathing bubble works without an account.',
     offline:'You are offline, so Medius cannot reach his spellbook. Try again when you are back online.',
-    busy:'Many adventurers are talking with Medius right now. Please try again in a few minutes.',
+    busy:'AI is busy. Use the breathing bubble or support contacts below.',
     nokey:'Medius\'s spellbook is not set up on the server yet, so he cannot answer here.'}[k]||'The candle flickers… Medius could not find an answer just now. Try again in a moment.';
-  return m+' Nothing you wrote was saved. If you need someone now, the numbers below are there for you.'}
+  return m+' If you need someone now, the numbers below are there for you.'}
 
 /* ---------- always-visible help, and the signed-out chat ---------- */
 const can=()=>{const c=C();return!!(c&&c.who())};
 function help(on){return '<div class="cshelp'+(on?' on':'')+'" id="cshelp" tabindex="-1"><b>'+ico('help')+' If you might be in danger or thinking of harming yourself, please reach out now:</b>'
   +'<ul><li>Emergency: <a href="tel:999"><b>999</b></a> (Malaysia) or your local emergency number</li><li>Befrienders KL (24 h emotional support): <a href="tel:+60376272929"><b>03-7627 2929</b></a></li>'
   +'<li>Talian Kasih: <a href="tel:15999"><b>15999</b></a></li><li>Your campus counselling unit, or a trusted friend or family member</li></ul></div>'}
-function signedOut(){return '<div class="csout">'+ico('lock')+'<div><b>Sign in to talk with Medius</b><p>An account lets Medius AI answer you. Nothing you write is saved, and the breathing bubble works without one.</p>'
+function signedOut(){return '<div class="csout">'+ico('lock')+'<div><b>Sign in to talk with Medius</b><p>An account lets Medius AI answer you. The breathing bubble also works offline.</p>'
   +'<button data-a="cssign">'+ico('account')+' SIGN IN TO TALK WITH MEDIUS</button></div></div>'}
 acts.cssign=()=>{if(typeof HWAccount!=='undefined')HWAccount.open(()=>{if(S.cs)csPaint();else if(S.v==='stress')render()})};
 HWEvents.on('cloud:signed-in',()=>{if(S.cs&&S.cs.ph==='chat')csPaint();else if(!S.cs&&S.v==='stress'&&document.getElementById('counsel'))csPaint0()});
@@ -136,7 +137,7 @@ function think(on){if(on){M.mode='think';M.t0=now()}else if(M.mode==='think')M.m
 /* ---------- the scene and the reply as it appears ---------- */
 {const o=counselScene;counselScene=function(){return o.apply(this,arguments).replace(/(<img [^>]*>)/,'$1<canvas class="cnmd" width="960" height="524" aria-hidden="true"></canvas>')}}
 // the card's candle and help emoji become hand-drawn pixel icons (the log's "thinking" line is inside counsel() too)
-{const o=counsel;counsel=function(){return o.apply(this,arguments).replace(/\u{1F56F}\uFE0F?/gu,ico('candle')).replace(/\u{1F198}\uFE0F?/gu,ico('help'))}}
+{const o=counsel;counsel=function(){return o.apply(this,arguments).replace('<div class="csin">','<p class="mut">18+ only. Google may review chats to improve Gemini. Keep personal and health details out of messages.</p><div class="csin">').replace(/\u{1F56F}\uFE0F?/gu,ico('candle')).replace(/\u{1F198}\uFE0F?/gu,ico('help'))}}
 function typeOut(){const el=D.querySelector('#cslog .csm.a.fresh .cst'),c=S.cs;if(!el||!c)return;const msg=c.m.filter(x=>x.fresh).pop();if(!msg)return;
   c.m.forEach(x=>{x.fresh=0});const text=msg.t;
   if(reduced()){react(msg.mood,3200);return}

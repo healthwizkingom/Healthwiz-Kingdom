@@ -94,7 +94,7 @@ function potion(){
   const d=today(),w=wt(d),t=+st.s.water||0,p=math.potionPct(w,t),full=p>=100;
   return '<div class="arc-pot'+(full?' full':'')+'"><div class="arc-potw"><div class="potion-bottle" role="progressbar" aria-label="Water today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(p)
     +'" aria-valuetext="'+w+' of '+t+' mL, '+Math.round(p)+' percent"><i class="cork"></i><div class="liquid-fill" style="height:'+p.toFixed(1)+'%"><i class="wave"></i><b class="bub"></b><b class="bub"></b><b class="bub"></b><b class="bub"></b></div><i class="shine"></i></div>'+(full?'<span class="arc-spark" aria-hidden="true">'+'<i></i>'.repeat(8)+'</span>':'')+'</div>'
-    +'<div><b class="num">'+w.toLocaleString('en')+'</b> <small>of '+t.toLocaleString('en')+' mL</small><span class="arc-st">'+(full?stt('good')+' Potion brewed':p>=50?stt('watch')+' Half full':stt('caution')+' Under half')+'</span>'
+    +'<div><b class="num">'+w.toLocaleString('en')+'</b> <small>of '+t.toLocaleString('en')+' mL</small><span class="arc-st">'+(A('water',d).length?goalProgress(w,t):'Not logged')+'</span>'
     +'<small class="mut">Logged water toward your own goal (calculated).</small></div></div>'}
 function elemCard(){
   const burn=typeof HWScore!=='undefined'?Math.round(HWScore.burnOf(today())):0,w=WX.w,hot=math.heatStress(w);

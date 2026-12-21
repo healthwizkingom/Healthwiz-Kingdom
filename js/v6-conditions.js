@@ -94,8 +94,8 @@ const norm=s=>String(s).trim().replace(/\s+/g,' ').slice(0,40);
 function screen(){const o=S.ob,c=CC(),nn=(o.d.name||'').trim()||'traveller',tp='One last question, {name}. Does anything affect what thou canst do? It only helpeth me choose gentler goals. Choose all that apply, or none.',say=tp.replace('{name}',nn),
   chip=(a,t,on,x)=>'<button type="button" class="chip cdc'+(on?' on':'')+'" data-a="'+a+'"'+(x||'')+' aria-pressed="'+(on?'true':'false')+'">'+t+'</button>';
   const eff=c.ids.map(i=>'<li><b>'+RULES[i].label+':</b> '+RULES[i].why+'</li>').join('')+c.cu.map(t=>'<li><b>'+esc(t)+':</b> HealthWiz cannot know what this means for activity, so it changes no goal. Ask a doctor.</li>').join('');
-  return '<div class="obw"><h2>📜 TRAVELLER\'S REGISTRY</h2><div class="obpr"><small>ONE MORE QUESTION</small>'+bar(100,'var(--gold)')+'</div><div class="obsay"><img src="'+WIZ+'" alt="Wizard King Medius" class="obz"><div class="tbx"><b>WIZARD KING MEDIUS</b><p id="obt" data-t="'+esc(say)+'" data-v="'+esc(tp)+'"></p></div></div>'
-    +'<div class="card" id="cdcard"><h3>Anything that affects your activity? '+HWHelp.btn('condnote3','About this question','<p>'+DISCLAIMER+'</p>')+'</h3><p class="mut">Optional. Pick all that apply.</p>'
+  return '<div class="obw"><h2>📜 TRAVELLER\'S REGISTRY</h2><div class="obpr"><small>ONE MORE QUESTION · OPTIONAL</small>'+bar(100,'var(--gold)')+'</div><div class="obsay"><img src="'+WIZ+'" alt="Wizard King Medius" class="obz"><div class="tbx"><b>WIZARD KING MEDIUS</b><p id="obt" data-t="'+esc(say)+'" data-v="'+esc(tp)+'"></p></div></div>'
+    +'<div class="card" id="cdcard"><h3>Anything that affects your activity? '+HWHelp.btn('condnote3','About this question','<p>'+DISCLAIMER+'</p>')+'</h3><p class="mut">Pick all that apply or leave blank to skip. You can update this in Quests.</p>'
     +'<div class="cdgrid" role="group" aria-label="Conditions that affect activity">'+ORDER.map(i=>chip('cdt',RULES[i].label,c.ids.includes(i),' data-i="'+i+'"')).join('')
     +c.cu.map((t,k)=>chip('cdx',esc(t)+' ✕',true,' data-k="'+k+'" aria-label="Remove '+esc(t)+'"')).join('')
     +chip('cdn','None of these',c.none&&!c.ids.length&&!c.cu.length)+chip('cda','Add another…',c.add)+'</div>'
@@ -107,8 +107,8 @@ function screen(){const o=S.ob,c=CC(),nn=(o.d.name||'').trim()||'traveller',tp='
     const k='<div class="row" style="margin-top:12px"><button class="g" data-a="obb">';const i=h.indexOf(k);
     if(i>=0)h=h.slice(0,i)+'<div class="er"><span>Conditions</span><span><b>'+txt+'</b></span><button class="sm g" data-a="obe" data-i="c" aria-label="Edit conditions">✏️</button></div>'+h.slice(i)}
   return h}}
-function CCtext(){const c=CC();return c.ids.length||c.cu.length?c.ids.map(x=>RULES[x].label).concat(c.cu.map(esc)).join(', '):'None of these'}
-function commit(){const c=CC();st.p.conds=c.ids.concat(c.cu);save()}
+function CCtext(){const c=CC();return c.ids.length||c.cu.length?c.ids.map(x=>RULES[x].label).concat(c.cu.map(esc)).join(', '):c.none?'None of these':'Not provided'}
+function commit(){const c=CC();if(c.none||c.ids.length||c.cu.length)st.p.conds=c.ids.concat(c.cu);else delete st.p.conds;save()}
 function leave(){const o=S.ob,to=o&&o.cx;if(to){S.ob=null;go(to);return true}return false}
 acts.cdt=d=>{const c=CC(),i=d.i;c.none=false;c.ids=c.ids.includes(i)?c.ids.filter(x=>x!==i):c.ids.concat(i);render()};
 acts.cdx=d=>{const c=CC();c.cu.splice(+d.k,1);render()};

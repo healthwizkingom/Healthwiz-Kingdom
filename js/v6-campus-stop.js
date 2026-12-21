@@ -20,7 +20,7 @@ function from(id){if(world)return world.offset();const c=ctl(),st=document.getEl
   return[Math.round(m.left-r.left+q.x-r.width/2),Math.round(m.top-r.top+q.y-26-r.height/2)]}
 /** The disc's size: as big as the map stage allows below the name and above the button, at most 300 px. */
 function size(){const st=document.getElementById(world?'world-stage':'cmpstage');if(!st)return 260;const r=st.getBoundingClientRect();return Math.max(140,Math.min(300,r.height-200,r.width-80))}
-function open(id,adapter){world=adapter||null;const s=world?.stop||rec(id);if(!s)return;[dx,dy]=adapter?.enterOffset||from(id);ds=size();cur=id;enter=true;
+function open(id,adapter){world=adapter||null;const s=world?.stop||rec(id);if(!s)return;[dx,dy]=adapter?.enterOffset||from(id);ds=size();cur=id;enter=true;quickDraft=null;
   const y=scrollY;render();scrollTo(0,y);setTimeout(()=>{enter=false},700);
   // the whole stop on screen: above the bottom navigation bar of phones, below the top
   const st=document.getElementById(world?'world-stage':'cmpstage'),nav=document.getElementById('nav');
@@ -31,13 +31,61 @@ function close(then){const el=document.getElementById('cmpstop');if(!el||!cur){c
   const id=cur,adapter=world;[dx,dy]=from(id);el.style.setProperty('--dx',dx+'px');el.style.setProperty('--dy',dy+'px');
   const done=()=>{if(cur!==id||world!==adapter)return;cur=null;world=null;el.remove();if(then)then();else adapter?.focus()};
   if(HWUI.reduced())return done();
-  el.classList.remove('enter');el.classList.add('out');setTimeout(done,460)}
+  el.classList.remove('enter');el.classList.add('out');setTimeout(done,130)}
+let quickDraft=null,lockedUntil=0;
+function stairFor(s){
+ return world&&!s.campus?{...s,id:'shared:'+s.id,shared:true,cat:s.angle==null?null:HWStairs.bandOf(s.angle)}:STAIRS.find(x=>x.id===s.id);
+}
+function quick(s){
+ const q=stairFor(s);if(!q)return '';
+ const steps=Array.isArray(q.steps)?q.steps.reduce((a,b)=>a+Number(b),0):q.steps;
+ if(quickDraft?.id!==q.id)quickDraft={id:q.id,n:steps||'',c:1};
+ const {n,c}=quickDraft;
+ const todayTotal=HWStairs.all().reduce((a,r)=>a+(r.sid===q.id&&r.d===today()?r.total:0),0);
+ return '<div class="trail-count"><label>Steps / climb<input id="trail-n" inputmode="numeric" type="number" min="1" max="1000" required placeholder="Steps" value="'+esc(String(n))+'"></label><label>Climbs<span><button type="button" class="g" aria-label="One fewer climb" data-a="trailminus">−</button><input id="trail-c" type="number" inputmode="numeric" min="1" max="500" required value="'+esc(String(c))+'"><button type="button" class="g" aria-label="One more climb" data-a="trailplus">+</button></span></label></div>'
+ +'<div class="trail-presets">'+[1,2,3,5].map(x=>'<button type="button" class="g" data-a="trailtimes" data-count="'+x+'" aria-pressed="'+(+c===x)+'">'+x+'×</button>').join('')+'</div>'
+ +'<small>'+todayTotal+' steps here today · '+(HWWhen.custom()?esc(HWWhen.label(HWWhen.date(),HWWhen.time(),true)):'Now')+'</small>'
+ +'<button type="button" data-a="trailconfirm">Confirm &amp; Log · <span aria-live="polite" id="trail-total">'+(n*c||0)+'</span> steps</button>';
+}
+function changeCount(count){
+ const panel=document.getElementById('cmpstop');if(!panel||!quickDraft)return;
+ const n=panel.querySelector('#trail-n'),c=panel.querySelector('#trail-c');
+ if(count!=null)c.value=Math.min(500,Math.max(1,count));
+ quickDraft.n=n.value;quickDraft.c=c.value;
+ panel.querySelector('#trail-total').textContent=n.validity.valid&&c.validity.valid?n.value*c.value:'–';
+ panel.querySelectorAll('[data-count]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.count===c.value));
+}
+document.addEventListener('input',e=>{if(['trail-c','trail-n'].includes(e.target.id))changeCount()});
+acts.trailplus=()=>changeCount(+quickDraft.c+1);
+acts.trailminus=()=>changeCount(+quickDraft.c-1);
+acts.trailtimes=d=>changeCount(+d.count);
+acts.trailconfirm=()=>{
+ const panel=document.getElementById('cmpstop');
+ if(!cur||!panel||panel.classList.contains('out')||Date.now()<lockedUntil)return;
+ for(const field of panel.querySelectorAll('input'))if(!field.reportValidity())return;
+ changeCount();
+ const q=stairFor(world?.stop||rec(cur)),steps=+quickDraft.n,climbs=+quickDraft.c;
+ if(!q||q.id!==quickDraft.id)return;
+ const w=HWWhen.stamp({sig:'k'+q.id+steps+'x'+climbs});if(!w)return;
+ lockedUntil=Date.now()+1300;
+ panel.querySelector('[data-a=trailconfirm]').disabled=true;
+ add('stair',steps*climbs,HWStairs.record(q,{kind:'casual',src:'manual',steps,climbs}),'',w.d,w.t,25,steps*climbs+' steps');
+ HWWhen.saved(w,'Climb');
+ close(()=>{if(S.v==='campus'){const y=scrollY;render();scrollTo(0,y)}});
+};
+document.addEventListener('pointerdown',e=>{
+ const header=e.target.closest?.('#cmpstop .cmpstoph');if(!header||innerWidth>=760)return;
+ header.setPointerCapture(e.pointerId);
+ header.onpointerup=end=>{header.onpointerup=null;const dy=end.clientY-e.clientY;
+ if(dy>60)close();else if(dy< -35)header.parentElement.classList.add('expanded')};
+});
+
 function html(isWorld=false){if(isWorld!==!!world)return '';const s=cur&&(world?.stop||rec(cur));if(!s)return '';const c=CAT[s.appCategory||s.intensity]||(world?['Unrated',4]:['–',2]);
   return '<div class="cmpstop c'+c[1]+(enter?' enter':'')+'" id="cmpstop" role="dialog" aria-modal="false" aria-labelledby="cmpstop-t" style="--dx:'+dx+'px;--dy:'+dy+'px;--ds:'+ds+'px">'
     +'<div class="cmpstopbg" aria-hidden="true"></div>'
     +'<div class="cmpstoph"><b id="cmpstop-t">'+esc(s.name)+'</b><small>'+(world&&!s.campus?c[0]+(s.intensity?' (community rating)':'')+' · '+(s.steps==null?'Step count unavailable':s.steps+' community-reported steps'):s.id+' · '+c[0]+' (app category) · '+(s.locationStatus==='measured'?'measured location':'real location'))+'</small>'+(world&&!s.campus?'<small id="cmpstop-status" role="status">'+esc(world.status?.() || '')+'</small>':'')+'</div>'
     +'<div class="cmpdisc"><div class="cmpdiscr" aria-hidden="true"></div>'+(s.photo?'<div class="cmpphoto has"><img class="cmpimg" src="'+esc(s.photo)+'" alt="Photo of '+esc(s.name)+'" decoding="async"></div>':NOPHOTO)+'</div>'
-    +'<div class="cmpstopa"><button type="button" data-a="cmpstoplog">LOG A CLIMB HERE</button>'+(world?'<button type="button" class="g" data-a="worldshare">Share Stair</button>':'')+'</div>'
+    +'<div class="trail-quick">'+quick(s)+'</div><div class="cmpstopa"><button type="button" class="g" data-a="cmpstoplog">'+(world&&!s.campus?'More options &amp; workout':'GPS &amp; workout details')+'</button>'+(world?'<button type="button" class="g" data-a="worldshare">Share Stair</button>':'')+'</div>'
     +'<button type="button" class="cmpstopx" data-a="cmpstopx" aria-label="Close and go back to the map">×</button></div>'}
 acts.cmpstopx=()=>close();
 // a photo that cannot load (offline, file missing): the disc shows the "no photo" frame instead of a broken image

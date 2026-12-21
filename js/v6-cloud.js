@@ -64,7 +64,7 @@ async function http(path,{method='GET',body,auth=true,prefer,ms=15000}={}){
   if(prefer)h.Prefer=prefer;
   const ctl=typeof AbortController==='function'?new AbortController():null,t=setTimeout(()=>ctl&&ctl.abort(),ms);
   let r;try{r=await fetch(url()+path,{method,headers:h,body:body==null?undefined:J(body),signal:ctl&&ctl.signal,cache:'no-store'})}
-  catch(e){throw fail('net','Could not reach the cloud.')}finally{clearTimeout(t)}
+  catch(e){throw fail(e.name==='AbortError'?'timeout':'net','Could not reach the cloud.')}finally{clearTimeout(t)}
   const txt=await r.text().catch(()=>'');let j=null;try{j=txt?JSON.parse(txt):null}catch(e){}
   if(!r.ok){const m=String((j&&(j.msg||j.message||j.error_description||j.error))||('Error '+r.status)).slice(0,200);
     const missing=r.status===404||(j&&/PGRST20[25]|42P01|42883/.test(j.code||''));
@@ -91,7 +91,7 @@ function begin(j,via){if(!j||!j.access_token)throw fail('auth','The sign-in did 
 const here=()=>/^https?:$/.test(location.protocol)?location.origin+location.pathname:'';
 const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 function authWhy(e){const m=String(e&&e.message||'');
-  return e.code==='net'?'Could not reach the sign-in service. Check your connection and try again.'
+  return e.code==='timeout'?'Sign-in timed out. Check your inbox before trying again.':e.code==='net'?'Sign-in request failed. Check your inbox. If you have a code, tap ENTER EMAIL CODE. Otherwise run TEST CONNECTION.'
     :/not authori[sz]ed|email address.*allowed/i.test(m)?'The sign-in email service has not been configured for public accounts yet.'
     :e.code==='rate'||/security purposes|rate limit|too many/i.test(m)?'Too many sign-in emails were asked for. Please wait a minute and try again.'
     :/expired|invalid|otp|token/i.test(m)?'That code did not work. It may have expired, or been used already (opening the email link uses it up). Use the newest email, or tap SEND AGAIN for a new one.'
@@ -255,7 +255,25 @@ const paint=()=>{try{painter()}catch(e){console.error('[HWCloud]',e)}};
 
 // for js/v6-account.js, js/v6-board.js, js/v6-running.js, js/v6-runboard.js, js/v6-counsel.js: signed-in requests to the
 // same project (errors carry .code like http(), and .status / .body)
-const api=(path,o)=>http(path,o),who=()=>signed()?C.ses.uid:null;
+const who=()=>signed()?C.ses.uid:null;
+// Local guard for the five optional Gemini features. Server limits still apply.
+const aiPaths=new Set(['food-guess','food-scan','water-scan','medius-chat','luna-chat'].map(n=>'/functions/v1/'+n));
+let aiPause=0;
+async function api(path,o){
+ if(!aiPaths.has(path))return http(path,o);
+ const age=Number(st.p?.age);
+ if(!Number.isInteger(age)||age<18)throw fail('age','AI requires an adult profile.',403,{error:'age'});
+ if(Date.now()<aiPause)throw fail('busy','AI is taking a short break.',503,{error:'busy',retry:Math.ceil((aiPause-Date.now())/1000)});
+ try{return await http(path,o)}
+ catch(e){
+   if(e.body?.error==='busy'||e.status===503&&e.body?.error!=='nokey'){
+     const retry=Math.min(120,Math.max(1,Number(e.body?.retry)||60));
+     aiPause=Date.now()+retry*1000;
+     e.body={...e.body,retry};
+   }
+   throw e
+ }
+}
 // Public Realtime broadcast carries no records. Refresh the bounded RPC on receipt.
 function watchStairs(refresh) {
   let socket, heartbeat, retry, debounce, closed=false;

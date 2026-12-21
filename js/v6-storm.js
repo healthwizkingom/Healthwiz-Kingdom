@@ -85,7 +85,7 @@ sqScene=function(r,cr){let h=_scene(r,cr);const hero='<div class="qh">'+HERO(4)+
   if(i<0||typeof HWRig==='undefined')return h;
   const s=rated()?sOf(r):.3,from=shown==null?s:shown;
   const lr=rated()?r:1+9*s; // before a rating the knight is only a little uneasy
-  h=h.slice(0,i)+extras()+knight(lr)+portrait(lr)+h.slice(i+hero.length);
+  h=h.slice(0,i)+extras()+(rated()?knight(lr)+portrait(lr):knight(1).replace('The knight looks calm','Your character')+'<div class="stpo"><b>NO RATING</b></div>')+h.slice(i+hero.length);
   // the storm's creatures make room for the portrait in the top-left corner (after the splice: this changes lengths)
   h=h.replace(/class="qcr" style="left:([\d.]+)%/g,(m,x)=>'class="qcr" style="left:'+(22+x*.85).toFixed(1)+'%');
   h=h.replace('<div class="qs" style="','<div class="qs st6'+(s>=.85?' st6hi':'')+'" style="'+vars(from)+';');
@@ -95,8 +95,8 @@ sqScene=function(r,cr){let h=_scene(r,cr);const hero='<div class="qh">'+HERO(4)+
   shown=s;return h};
 function setMood(q,r,s){const style=q.getAttribute('style')||'',base=style.split(';').filter(x=>x.trim()&&!MINE.test(x)).join(';');
   q.setAttribute('style',base+';'+vars(s));q.classList.toggle('st6hi',s>=.85);
-  q.querySelectorAll('.stpo b').forEach(b=>b.textContent=word(r).toUpperCase());
-  const k=q.querySelector('.stk');if(k)k.setAttribute('aria-label','The knight looks '+word(r).toLowerCase())}
+  q.querySelectorAll('.stpo b').forEach(b=>b.textContent=rated()?word(r).toUpperCase():'NO RATING');
+  const k=q.querySelector('.stk');if(k)k.setAttribute('aria-label',rated()?'The knight looks '+word(r).toLowerCase():'Your character')}
 
 // slider repaint: swap the weather, keep the knight, portrait, light and flowers so they transition
 const KEEP='.stk,.stpo,.stau,.stfl';

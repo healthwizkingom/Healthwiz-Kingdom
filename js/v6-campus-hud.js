@@ -80,7 +80,8 @@ const SIGN='<svg viewBox="0 0 120 108" class="hudsign" aria-hidden="true" focusa
 function awareHtml(){return '<div class="hudaware" id="hudaware" role="alertdialog" aria-modal="true" aria-labelledby="hudaware-t" aria-describedby="hudaware-d"><div class="hudawc">'+SIGN
   +'<b id="hudaware-t">Stay Aware of Your Surroundings</b><p id="hudaware-d">Do not enter dangerous areas while playing HealthWiz Kingdom.</p>'
   +'<button type="button" class="hudok" data-a="hudaware">OK</button></div></div>'}
-function aware(v){const was=aw;aw=!!v;const e=$id('hudaware');if(!aw&&e)e.remove();if(was&&!aw){const b=D0.querySelector('.hudbtn');if(b)b.focus({preventScroll:true})}}
+let acknowledged=false;
+function aware(v){if(aw&&!v)acknowledged=true;const was=aw;aw=!!v;const e=$id('hudaware');if(!aw&&e)e.remove();if(was&&!aw){const b=D0.querySelector('.hudbtn');if(b)b.focus({preventScroll:true})}}
 
 /* ---------- actions ---------- */
 acts.hudmenu=()=>{menu=!menu;leg=false;show('hudleg',false);show('hudmenu',menu,menuHtml);const f=menu?$id('cmpfind'):D0.querySelector('.hudbtn');if(f)f.focus({preventScroll:true})};
@@ -98,7 +99,7 @@ acts.hudlegopen=()=>show('hudleg',leg,o=>legHtml(o.legend));
 D0.addEventListener('keydown',e=>{if(e.key!=='Escape'||S.v!=='campus')return;if(aw&&$id('hudaware')){aware(false);return}if(menu){acts.hudmenu();return}if(leg){acts.hudleg()}});
 // the notice opens once per visit to the page, when the map is there (the HUD drawn); it hangs on the body, so redraws keep it
 HWEvents.on('page:viewed',e=>{if(!e)return;if(e.view!=='campus'){menu=false;leg=false;aware(false);size='peek';return}
-  if(e.from!=='campus'&&D0.querySelector('#cmpstage .hudbtn')&&!$id('hudaware')){aw=true;D0.body.insertAdjacentHTML('beforeend',awareHtml());const b=D0.querySelector('#hudaware .hudok');if(b)b.focus({preventScroll:true})}});
+  if(!acknowledged&&e.from!=='campus'&&D0.querySelector('#cmpstage .hudbtn')&&!$id('hudaware')){aw=true;D0.body.insertAdjacentHTML('beforeend',awareHtml());const b=D0.querySelector('#hudaware .hudok');if(b)b.focus({preventScroll:true})}});
 
 /* Redraws on the same page keep the page still: render() rebuilds the page wrapper, whose entrance fade (index.html: .pg pgin)
    made switching a map feature on or off look like the screen reloading. A new page still fades in. */

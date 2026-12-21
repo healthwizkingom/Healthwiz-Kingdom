@@ -36,6 +36,7 @@ function sheet(){const s=A,err=s.err?'<p class="warn" role="alert">'+s.err+'</p>
     +'<label>Email<input id="acem" type="email" autocomplete="email" inputmode="email" spellcheck="false" maxlength="200" value="'+esc(s.email||'')+'"></label>'
     +'<button data-a="acmail" style="width:100%"'+(s.busy?' disabled':'')+'>'+ico('mail')+' '+(s.busy?'SENDING…':'SEND SIGN-IN EMAIL')+'</button>'
     +'<small class="mut">We email you a sign-in link and a code. Use either one.</small>'+err
+    +'<div class="row"><button class="g sm" data-a="acusecode">ENTER EMAIL CODE</button><button class="g sm" data-a="acprobe">TEST CONNECTION</button></div><p role="status" id="acresult"></p>'
     +'<div class="row" style="margin-top:8px"><button class="g sm" data-a="acwhy">◀ BACK</button><button class="g sm" data-a="acx">NOT NOW</button></div>';
   else if(s.step==='mail')h='<h3 id="v6ach">'+ico('mail')+' CHECK YOUR EMAIL</h3><p>We sent a sign-in link and a code to <b>'+esc(s.email)+'</b>.</p>'
     +'<p>Open the link on this device, or type the code from the email here (numbers only):</p>'
@@ -71,6 +72,8 @@ acts.acgoogle=async()=>{A.busy=1;A.err='';show();try{await C.google()}catch(e){A
 async function mail(again){const em=again?A.email:((D.getElementById('acem')||{}).value||'').trim();A.busy=1;A.err='';show();
   try{await C.sendLink(em);A.email=em;A.step='mail';A.busy=0;show();if(again)toast('Sent again. Use the newest email.')}
   catch(e){A.busy=0;A.err=e.code==='input'?esc(e.message):why(e);show()}}
+acts.acusecode=()=>{if(!A||A.busy)return;const e=D.getElementById('acem');if(!e.value.trim()||!e.reportValidity()){e.focus();return}A.email=e.value.trim();A.step='mail';A.err='';show()};
+acts.acprobe=async()=>{const out=D.getElementById('acresult');if(!out)return;out.textContent='Checking sign-in…';try{const r=await C.settings();out.textContent=r?.external?'Auth OK · settings reachable. No email sent.':'Unexpected response from sign-in service.'}catch(e){out.textContent=!online()?'Offline':e.status?'Auth HTTP '+e.status:e.code==='timeout'?'Auth timed out':'Auth unreachable · check site permissions or content blockers.'}};
 acts.acmail=()=>mail(0);acts.acresend=()=>mail(1);
 acts.acother=()=>{A.step='how';A.err='';show()};
 acts.accode=async()=>{const code=(D.getElementById('accode')||{}).value||'';A.busy=1;A.err='';show();
@@ -139,7 +142,7 @@ const OFFER="One more thing, {name}. Wouldst thou like a free account? It keepet
   return '<div class="obw v6aco"><h2>TRAVELLER\'S REGISTRY</h2><div class="obsay"><img src="'+WIZ+'" alt="Wizard King Medius" class="obz"><div class="tbx"><b>WIZARD KING MEDIUS</b><p id="obt" data-t="'+esc(say)+'" data-v="'+esc(OFFER)+'"></p></div></div>'
     +'<div class="card"><h3>'+ico('account')+' CREATE A FREE ACCOUNT?</h3><ul class="v6acl" style="list-style:none;padding:0;margin:8px 0">'+WHY.slice(0,3).map(x=>'<li style="display:flex;gap:8px;align-items:flex-start;margin:6px 0">'+ico(x[0])+'<span>'+x[1]+'</span></li>').join('')+'</ul>'
     +'<div class="row" style="margin-top:12px"><button data-a="aconb">CREATE A FREE ACCOUNT</button><button class="g" data-a="acskip">SKIP</button></div>'
-    +'<small class="mut">You can sign in later from Settings → Account.</small></div></div>'}}
+    +'<small class="mut">You can track locally without an account. Cloud sync and online chat require sign-in. You can sign in later from Settings → Account.</small></div></div>'}}
 let enter=null;
 {const o=acts.obgo;enter=o;acts.obgo=function(){if(S.ob&&S.ob.i===7&&!C.who()&&!st.s.ao&&C.status().configured){st.s.ao=1;save();S.ob.i=8;render();return}return o.apply(this,arguments)}}
 acts.acskip=()=>enter();

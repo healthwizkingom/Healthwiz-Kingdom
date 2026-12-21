@@ -20,7 +20,21 @@ let W='day';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),r1=x=>Math.round(x*10)/10;
 const FVC={fruit:'fruit',veg:'veg',veglemak:'veg',vegplain:'veg',vegsoup:'veg'},DRIED=/^(kismis|kurma)/i;
 // [{name, kind, portions}] for the fruit and vegetable foods logged on day d
-function fvFoods(d){return A('food',d).map(e=>{const m=e.m||{},k=FVC[fcat(m.name)];if(!k)return null;
+// New photo logs use adjusted component weights, never the whole plate.
+ // The optional category list is aligned to saved parts (excluded items are removed).
+function photoFoods(parts,kinds){
+  const foods=[];
+  parts.forEach((part,i)=>{
+    const kind=kinds[i],g=part?.[1];
+    if(!['fruit','veg','dried'].includes(kind)||!Number.isFinite(g)||g<=0)return;
+    foods.push({name:part[0],kind:kind==='veg'?'veg':'fruit',portions:g/(kind==='dried'?30:80)});
+  });
+  return foods;
+}
+function fvFoods(d){return A('food',d).flatMap(e=>{
+  const m=e.m||{};
+  if(Array.isArray(m.fvKinds)&&Array.isArray(m.parts))return photoFoods(m.parts,m.fvKinds);
+  const k=FVC[fcat(m.name)];if(!k)return [];
   const g=/(\d+(?:\.\d+)?)\s*g\b/i.exec(m.por||''),n=(+m.qty||1)*(+m.pm||1);
   return{name:m.name,kind:k,portions:g?n*+g[1]/(DRIED.test(m.name)?30:80):n}}).filter(Boolean)}
 const fvLogged=d=>fvFoods(d).reduce((s,x)=>s+x.portions,0);
@@ -185,13 +199,21 @@ function whyCard(){
   +'</div>'}
 
 const whatIf=C=>{if(typeof HWWhatIf==='undefined')return '';try{return HWWhatIf.section(C)}catch(e){console.error('[HealthWiz] what-if failed:',e);return ''}}; // js/v6-whatif.js: a simulation only
-// the score is revealed by the orb reading (js/v6-orb.js), once a day: until then the page shows the orb and says so
+// Keep the daily summary visible while the Orb introduces the detailed breakdown.
 const locked=C=>C.score!=null&&typeof HWOrb!=='undefined'&&!HWOrb.read();
 pages.score=()=>{
   const C=compute(),L=locked(C);
-  return '<h2>🏆 HEALTH SCORE</h2><p class="mut">Your logged habits, weighed into one score, with advice for each area.</p>'+(L?'<div class="card" id="scorelock"><h3>🔮 YOUR SCORE IS WAITING</h3><p>Press READ MY HEALTH ORB below. Medius reads your logged habits in the orb and then shows your score for today.</p></div>':head(C)+table(C))+recCard(C)+(L?'':whatIf(C))+whyCard()   // the What-if card sits below the orb reading (owner's order)
+  return '<h2>🏆 HEALTH SCORE</h2><p class="mut">Your logged habits, weighed into one score, with advice for each area.</p>'+head(C)+(L?'':table(C))+recCard(C)+(L?'':whatIf(C))+whyCard()   // the What-if card sits below the orb reading (owner's order)
    +'<div class="card"><small class="mut">Supports UN Sustainable Development Goal 3: Good Health and Well-being.'+HWHelp.btn('sdgnote','About HealthWiz','<p>HealthWiz is a wellness tracker, not a medical device.</p>')+'</small></div>'};
 
+// Home always refers to today, even after viewing a weekly report.
+acts.homescore=()=>{W='day';go('score')};
+acts.homeadvice=()=>{
+ acts.homescore();
+ if(document.querySelector('#v6orb [data-a="orbshow"]')){acts.orbshow();return}
+ const heading=document.getElementById('v6oh');
+ if(heading){heading.focus({preventScroll:true});heading.scrollIntoView({block:'start'})}
+};
 acts.scw=d=>{W=d.w==='week'?'week':'day';render()};
 
 PAR.score='health';
@@ -204,4 +226,4 @@ HWUI.css('score',`
 `);
 // read-only access to the goals and helpers the recommendations use, for js/v6-orb.js
 const K={FV_GOAL,STAIR_GOAL,BURN_GOAL,CLASSN,lastWorkout,macroOff,r1,win:()=>W};
-return{compute,computeFor,combine,indicators,SUBF,WHY,GROUP,LBL,band,fvFoods,fvCard,WT,recs,K,burnOf}})();
+return{compute,computeFor,combine,indicators,SUBF,WHY,GROUP,LBL,band,photoFoods,fvFoods,fvCard,WT,recs,K,burnOf}})();

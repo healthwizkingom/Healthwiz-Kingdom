@@ -151,19 +151,20 @@ const lerr=(code,x)=>Object.assign(new Error(code),{code},x||{});
 async function talk(msgs){const c=CL();
   if(!c||!c.who())throw lerr('signin');
   if(navigator.onLine===false)throw lerr('offline');
-  const name=((st.p&&st.p.name)||'').trim().slice(0,20)||'traveller';
-  let d;try{d=await c.api('/functions/v1/luna-chat',{method:'POST',body:{name,messages:msgs.map(m=>({role:m.role,content:m.content}))},ms:30000})}
+  let d;try{d=await c.api('/functions/v1/luna-chat',{method:'POST',body:{messages:msgs.map(m=>({role:m.role,content:m.content}))},ms:30000})}
   catch(e){const b=e.body||{};
+    if(b.error==='age')throw lerr('age');
     throw e.code==='net'?lerr('offline'):e.status===429&&b.error==='limit'?lerr('limit',{scope:b.scope,retry:+b.retry||0}):e.status===401||e.code==='auth'?lerr('signin')
       :b.error==='busy'?lerr('busy'):b.error==='nokey'||b.error==='setup'||e.code==='setup'?lerr('nokey'):lerr('ai')}
   const text=String((d&&d.reply)||'').trim();if(!text)throw lerr('ai');
   return{text,help:!!(d&&d.help)}}
 const mn=s=>Math.max(1,Math.round(s/60));
 function talkError(e){const k=e&&e.code;
+  if(k==='age')return 'AI chat is for adults (18+). Use the feature finder below.';
   if(k==='limit')return e.scope==='day'?'Luna has chatted a lot today and is resting her wand. Try again in about '+(e.retry>5400?Math.max(1,Math.round(e.retry/3600))+' hours':mn(e.retry)+' minutes')+'.'
     :'Luna needs a short rest. Try again in about '+mn(e.retry||600)+' minute'+(mn(e.retry||600)===1?'':'s')+'.';
   return{signin:'Sign in to talk with Luna.',offline:'You are offline, so Luna cannot reach her spellbook. Try again when you are back online.',
-    busy:'Many adventurers are talking with Luna right now. Please try again in a few minutes.',
+    busy:'AI is busy. Use the feature finder below or try again later.',
     nokey:'Luna\'s spellbook is not set up on the server yet, so she cannot answer here.'}[k]||'Luna could not find an answer just now. Try again in a moment.'}
 // Talk with Luna happens in her room (assets/img/luna-room.webp, from the owner's scene, tools/art/make_luke.py):
 // her full figure stands in it, and her pose and face follow the chat
@@ -175,7 +176,7 @@ function roomFig(p){const i=LABP.indexOf(ROOMLAB[p]||'idle');
 function room(mood){return '<div class="v6lroom" data-face="'+mood+'"><img src="'+ROOM+'" alt="" width="336" height="189" class="v6lrbg">'+roomFig(MOODPOSE[mood]||'idle')+'</div>'}
 function helpBox(){return typeof HWCounsel!=='undefined'?HWCounsel.help(true):''}
 function chat(){
-  const note='<small class="mut v6lcn">Luna\'s replies are written by an AI (Google Gemini). She is not a doctor and can be wrong. What you type here is sent to Google to write her reply; HealthWiz does not save it.</small>';
+  const note='<small class="mut v6lcn">Luna\'s replies are written by an AI (Google Gemini). She is not a doctor and can be wrong. 18+ only. Google may review chats to improve Gemini. Keep personal and health details out of messages.</small>';
   if(!signed())return '<h4>TALK WITH LUNA</h4>'+room('curious')+'<div class="v6lco">'+HWPixel.icon('lock',1)+'<div><b>Sign in to talk with Luna</b><p>An account lets Luna chat with you. Finding features below works without one.</p>'
     +'<button data-a="lunasign">SIGN IN TO TALK WITH LUNA</button></div></div>'+note;
   const log=CH.m.length?CH.m.map(m=>'<div class="v6lcm '+(m.role==='user'?'u':'a')+'"><b>'+(m.role==='user'?'You':'Luna')+'</b><span>'+esc(m.content)+'</span></div>').join('')
@@ -183,7 +184,7 @@ function chat(){
   const last=CH.m[CH.m.length-1],mood=CH.busy?'thoughtful':CH.err?'apologetic':last&&last.role==='assistant'?'cheerful':'curious';
   return '<h4>TALK WITH LUNA</h4>'+room(mood)+'<div class="v6lchd">'+portrait(mood)+note+'</div><div class="v6lclog" id="v6lclog" role="log" aria-live="polite" aria-label="Conversation with Luna">'+log+
     (CH.busy?'<p class="mut v6lcb">Luna is thinking...</p>':'')+'</div>'+
-    (CH.err?'<p class="v6lce" role="alert">'+esc(CH.err)+' Nothing you wrote was saved.</p>':'')+
+    (CH.err?'<p class="v6lce" role="alert">'+esc(CH.err)+'</p>':'')+
     (CH.help?helpBox():'')+
     '<div class="v6lcf"><label for="v6lcin" class="cssr">Message to Luna</label><input id="v6lcin" type="text" maxlength="1500" autocomplete="off" placeholder="Message Luna"'+(CH.busy?' disabled':'')+'>'+
     '<button data-a="lunasend"'+(CH.busy?' disabled':'')+'>SEND</button></div>'+
