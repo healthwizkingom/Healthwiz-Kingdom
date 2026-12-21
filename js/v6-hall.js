@@ -3,7 +3,7 @@
      1. ONE shared 3-line header for every tracker page (HWHall.head): WHAT THIS IS · WHAT TO ENTER · WHY IT MATTERS,
         with a tag that says whether the numbers are entered by you or are estimates. It is inserted by wrapping
         pages[key], so no tracker page carries its own copy.
-     2. Health Hall tiles that show the tile's one required input and today's value ("1,200 / 2,000 mL · Tap to add 250 mL").
+     2. Health Hall tiles that show the tile's one required input and today's value ("1,200 / 2,000 mL · Tap to log water").
         A tile still only opens its tracker; it never logs anything by itself.
      3. A "Next step" line at the top of the Health Hall: the first tracker not logged today.
      4. A short example line under each empty input ("Example: 330"), replacing the old placeholder text. The line is
@@ -26,7 +26,7 @@ const HEAD={
     why:'Shows how today compares with your own calorie target. Calories and nutrients are estimates.'},
   water:{icon:'water',title:'WATER LOG',kind:'you',
     what:'A count of the water you drink today.',
-    enter:'The amount you drank, in mL. Tap +250 mL for one glass.',
+    enter:'Choose an amount or enter how much you drank in mL.',
     why:'Helps you spread drinking across the day. Needs vary from person to person.'},
   sleep:{icon:'sleep',title:'SLEEP LOG',kind:'you',
     what:'How long you slept last night.',
@@ -72,7 +72,7 @@ const FIRST={food:h=>lift(h,'#fpick','.nsg'),water:h=>lift(h,'#wc','.nshd+*'),sl
 
 /* ---------- 4. example lines under empty inputs (replace placeholders) ---------- */
 const EG={
-  wc:'Example: 330 (a small bottle). One glass is about 250.',
+  wc:'Enter the amount you drank in mL.',
   q:'Example: nasi lemak, teh tarik or ayam.',
   ck:'Example: 250 (kcal in one standard serving).',
   cn:'Example: Roti canai',cs:'Example: 1 plate, or 150 g',cc:'Example: 350 (from the food label)',
@@ -94,7 +94,7 @@ const done=(c,d)=>c==='stress'?!!(A('stress',d).length||(st.qd||{})[d]||(typeof 
 // the one required input and today's value for each tile. val(d) = today's value; act(d) = what to do next.
 const TILE={
   // one tile for both (Provisions Hall): two values, and the one input for each
-  food:{val:d=>'Food '+fmt(kc(d))+' / '+fmt(st.s.kcal)+' kcal<br>Water '+fmt(wt(d))+' / '+fmt(st.s.water)+' mL',act:d=>'Tap to pick a food or add '+(wt(d)>=st.s.water?'a drink':'250 mL')},
+  food:{val:d=>'Food '+fmt(kc(d))+' / '+fmt(st.s.kcal)+' kcal<br>Water '+fmt(wt(d))+' / '+fmt(st.s.water)+' mL',act:()=>'Tap to log food or water'},
   sleep:{val:d=>{const s=A('sleep',d).pop();return s?s.v+' h slept':'not logged today'},act:d=>done('sleep',d)?'Logged · tap to review':'Tap to enter bedtime + wake-up'},
   exercise:{keep:1,act:()=>'Tap to train · logs only when you finish'},
   stair:{keep:1,act:d=>done('stair',d)?'Tap to add a climb: steps × climbs':'Tap to enter steps × climbs'},
@@ -109,7 +109,7 @@ tiles();
 
 /* ---------- 3. Next step ---------- */
 const NEXT=[
-  ['water','Water','Nothing logged yet today. Add a drink, for example 250 mL.'],
+  ['water','Water','Nothing logged yet today. Log how much water you drank.'],
   ['food','Food','No meal logged yet today. Pick what you ate.'],
   ['sleep','Sleep','Last night is not logged. Enter your bedtime and wake-up time.'],
   ['stair','Stairs','No climb logged yet today. Enter steps per climb and the number of climbs.'],
