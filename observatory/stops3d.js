@@ -104,7 +104,7 @@ export function createStopLayer(opts) {
   function setPhoto(stop, src) {
     const old = photos.get(stop);
     if (!opts.floating || old?.src === src) return;
-    if (old) { disposePhoto(old); photos.delete(stop); }
+    if (old) { disposePhoto(old); photos.delete(stop); loop(); map?.triggerRepaint(); }
     if (!src || !map) return;
     const material = new THREE.MeshBasicMaterial({ toneMapped:false });
     const faces = [photoFront, photoBack].map(() => {
@@ -129,6 +129,7 @@ export function createStopLayer(opts) {
       material.map = new THREE.CanvasTexture(canvas);
       material.map.colorSpace = THREE.SRGBColorSpace;
       material.needsUpdate = true;
+      loop();
       map?.triggerRepaint();
     };
     // Keep the model's original colored face when an image cannot be decoded.
@@ -284,7 +285,7 @@ export function createStopLayer(opts) {
   // the page visible. If the frames come slower than SLOW for a couple of seconds the ambient animation stops (the selected one
   // keeps playing) rather than make the page lag.
   function loop() {
-    const want = loaded && (!opts.floating || list.length > 0) && opts.motion() && onScreen && !document.hidden && !paused &&
+    const want = loaded && (!opts.floating || list.some(s => !photos.get(s.key)?.material.map)) && opts.motion() && onScreen && !document.hidden && !paused &&
       (opts.floating || !!sel || (opts.ambient() && !gaveUp));
     if (opts.floating) {
       if (want && activeSince===null) activeSince=performance.now();
@@ -371,7 +372,10 @@ export function createStopLayer(opts) {
       for (const s of list) {
         const shown = opts.shown(s.key) && (!globe || !opts.floating || !map.transform.isLocationOccluded(s.location)); s.g.visible = shown;
         if (shown && !opts.floating) { s.g.scale.setScalar(sc); s.g.position.y = ground(s); }
-        const ang = mov ? s.phase + t * (s.key === sel ? 4.2 : .7) : face; // still: the stop faces the viewer
+        // Use the still, viewer-facing pose only after a World photo has decoded.
+        const entry = opts.floating ? photos.get(s.key) : null;
+        const moving = mov && !entry?.material.map;
+        const ang = moving ? s.phase + t * (s.key === sel ? 4.2 : .7) : face; // still: the stop faces the viewer
         QY.setFromAxisAngle(UP, ang);
         if (opts.floating) {
           QY.premultiply(TILT);
@@ -385,7 +389,7 @@ export function createStopLayer(opts) {
           const localMpp = 40075016.686 * Math.cos(s.lat * Math.PI / 180) / (512 * 2**z);
           const scale = ppm > 0 && Number.isFinite(ppm) ? PX*localMpp*Math.max(.2,Math.min(5,1/(ppm*localMpp))) : 0;
           const inRange = s.key===sel || opts.inRange?.(s);
-          const state = mov ? (inRange ? 1 : 2) : 0;
+          const state = moving ? (inRange ? 1 : 2) : 0;
           if (state!==s.animState) {
             s.animState=state;
             s.activatedAt=t;
@@ -393,12 +397,11 @@ export function createStopLayer(opts) {
             animationChanged=true;
           }
           s.frame=state===1 ? ((t-s.activatedAt)%10+10)%10*24+1 : state===2 ? 1 : 130;
-          const float = mov ? (.11 + .07 * Math.sin(2.5*t+s.phase))*scale : .11*scale;
+          const float = moving ? (.11 + .07 * Math.sin(2.5*t+s.phase))*scale : .11*scale;
           P.set(0,float,0); S.setScalar(scale);
           M.compose(P,QY,S).premultiply(pose);
           built.body[s.cat].setMatrixAt(s.i,M); built.tint[s.cat].setMatrixAt(s.i,M); built.white.setMatrixAt(s.gi,M);
           s.clip = scale ? (s.clip || new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix,M) : null;
-          const entry = photos.get(s.key);
           entry?.faces.forEach((face,index) => {
             face.visible = !!(scale && entry.material.map && s.frame>=105 && s.frame<217);
             if (face.visible) {
