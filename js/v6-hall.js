@@ -179,6 +179,13 @@ HWUI.css('hall',`
 .hub .hb small{display:block}.hub .hb .hwa{display:block;margin-top:4px;font:12px/1.4 var(--fb);font-weight:400;letter-spacing:0;color:var(--mut)}
 .hwnx p{margin:0 0 8px}
 .hmq h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.hmq .big{margin-left:auto}
+#hmq .ib-quests{height:auto;min-height:48px;padding:10px 12px;text-align:center;white-space:normal;line-height:1.35;text-shadow:none}
+.tr-home{color:var(--ink)}
+.tr-home #kmini h2{background:none;color:var(--ink);-webkit-text-fill-color:currentColor}
+.tr-home .hbar small,.tr-home .hmd>summary small,.tr-home #v6wxh>summary small,.tr-home #hmq .gtag,.tr-home #tstat .hwdaily small{color:var(--ink)}
+.tr-home .hbar small{font:500 13px/1.45 system-ui}
+.tr-home #hmq .gtag{font:600 12px/1.5 system-ui}
+html[data-theme="light"]:not([data-skin]) .tr-home{--mut:#584b30}
 .hmd{margin:0 0 14px}.hmd>summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:44px;margin:0;padding:8px 12px;cursor:pointer}.hmd>summary small{font-size:12px;color:var(--mut)}.hmd[open]>summary{margin-bottom:10px}.hmd>.card{margin-bottom:0}
 `);
 return{head,next,examples,compact,panel,tiles:TILE,heads:HEAD}})();/* Health Hall cards (owner's request, 2026-10-20): the icon and every line of text centred in each card; on a tablet or a
