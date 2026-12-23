@@ -58,7 +58,7 @@ test('details in three groups with the player\'s own climbs and honest labels; p
   const d = await page.textContent('#cmpdet');
   assert.match(d, /You saved 1 stair session here \(last \d{4}-\d\d-\d\d\) · first GPS check-in 2026-10-01/);
   assert.match(d, /5\.3519878, 100\.5383771Real location · HealthWiz stair list/);
-  assert.match(d, /rise 0\.169 m · run 0\.311 m · hypotenuse 0\.354 m[\s\S]*Measured · Group 14 F21 Full Written Report \(v4\), Table 2, Staircase A/);
+  assert.match(d, /rise 0\.169 m · run 0\.311 m · hypotenuse 0\.354 m[\s\S]*Measured · Group 14 F21 Full Written Report \(v5\), Table 2, Staircase A/);
   assert.match(d, /Real location[\s\S]*Angle from measured steps[\s\S]*Orientation not surveyed[\s\S]*Partially measured: step size only/);
   assert.match(d, /Floor label"G level"App data; its meaning on site is not documented\./);
   assert.doesNotMatch(d, /Nearest OSM place|Map terrain/, 'computed map facts appear only with the map data');
@@ -190,4 +190,17 @@ test('the Stage 4 modules add actions and classes without replacing any existing
     assert.deepEqual(used, [], 'the original styles use no ' + p + '* classes');
   }
   assert.equal(fs.existsSync(new URL('v6-observatory.js', dir)), false, 'the old 2D Observatory is gone (owner decision 1)');
+});
+
+test('v5 campus details retain Table 2 angles and show Appendix D geometry separately', async () => {
+  const { page,ctx } = await openApp();
+  await go(page,'campus');
+  await page.evaluate(() => HWCampusHud.aware(false));
+  for (const [id,angle,derived] of [['ST14','26.43','26.41'],['ST19','27.23','27.24'],['ST20','28.52','28.52']]) {
+    await page.evaluate(id => acts.cmppick({id}),id);
+    const text = await page.textContent('#cmpdet');
+    assert.ok(text.includes(angle+'°') && text.includes('Full Written Report (v5), Table 2'));
+    assert.ok(text.includes('Appendix D uses arctan(rise ÷ run) = '+derived+'°'));
+  }
+  await ctx.close();
 });

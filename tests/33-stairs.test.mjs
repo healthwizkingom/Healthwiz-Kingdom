@@ -366,21 +366,23 @@ test('picking a staircase in the Observatory chooses it for every form (line, wo
   assert.deepEqual(errors, []);
 });
 test('measured stairways card: the three report stairs, report rank vs app band', async () => {
-  const { page, ctx, errors } = await bootC();
+  const { page, ctx, errors } = await openApp();
+  await go(page, "campus");
+  await page.evaluate(() => HWCampusHud.aware(false));
   await stairHistory(page); // the measured stairways are in the Stairs section (the history)
   const rows = await page.$$eval('#ststudy tbody tr', r => r.map(x => [...x.cells].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
   assert.equal(rows.length, 3);
-  assert.deepEqual(rows.map(r => r.slice(1)), [['0.169', '0.311', '0.354', '28.52', 'Vigorous', 'Moderate'], ['0.157', '0.305', '0.343', '27.23', 'Moderate', 'Moderate'], ['0.149', '0.300', '0.335', '26.43', 'Mild', 'Moderate']]);
+  assert.deepEqual(rows.map(r => r.slice(1)), [['0.169', '0.311', '0.354', '28.5', 'Vigorous', 'Moderate'], ['0.157', '0.305', '0.343', '27.2', 'Moderate', 'Moderate'], ['0.149', '0.300', '0.335', '26.4', 'Mild', 'Moderate']]);
   assert.match(rows.map(r => r[0]).join('|'), /A · Generator stairs \(ST20\)\|C · Block Aisyah stairs \(ST19\)\|B · Block Kenanga stairs \(ST14\)/);
   // the report angles are the stored ones
   assert.deepEqual(await page.evaluate(() => ['ST20', 'ST19', 'ST14'].map(i => STAIRS.find(s => s.id === i).angle)), [28.52, 27.23, 26.43]);
   assert.match(await page.textContent('#ststudy'), /The report ranks these three stairs against each other\. The app uses fixed bands for all 36 campus stairways \(mild < 26°, moderate 26–31\.2°, vigorous > 31\.2°\), so all three are moderate here\./);
   assert.equal(await page.evaluate(() => document.querySelector('#ststudy details').open), false, 'collapsed by default');
-  assert.equal(await page.evaluate(() => document.querySelector('#stman').compareDocumentPosition(document.querySelector('#ststudy')) & Node.DOCUMENT_POSITION_FOLLOWING), 4);
+  assert.equal(await page.evaluate(() => document.querySelector('#stlog').compareDocumentPosition(document.querySelector('#ststudy')) & Node.DOCUMENT_POSITION_FOLLOWING), 4);
   assert.deepEqual(errors, []); await ctx.close();
 });
 
-// Heart-rate recovery (Group 14 report, 4.9): the pulse one minute after stopping, and a prompt for the resting pulse
+// Heart-rate recovery (Full Report v5, 4.2): the pulse one minute after stopping, and a prompt for the resting pulse
 const wkEntry = (n, m, t = '12:00') => entry('stair', 90, n, { sid: 'ST24', loc: 'Tangga dalam Blok A', diff: 'MODERATE', steps: 30, climbs: 3, kind: 'workout', src: 'manual', pace: 'Moderate', dur: 8, ...m }, t);
 const NOTE = /A guide only\. It varies with fitness, caffeine, sleep and how hard you climbed\. If you feel dizzy, have chest pain or feel unwell, stop and see a health professional\./;
 

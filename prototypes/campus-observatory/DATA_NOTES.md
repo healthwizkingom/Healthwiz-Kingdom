@@ -39,7 +39,7 @@ Licence: © OpenStreetMap contributors, ODbL 1.0. The map shows the attribution.
 ## 2. Staircase details from your information
 
 From the HealthWiz app's stair list (`STAIRS` in `js/hw-02-core.js`, the original v5.4.3 data, read once and never
-changed), and the Group 14 F21 report (v4), Table 2, for ST14, ST19 and ST20.
+changed), and the Group 14 F21 report (v5), Table 2, for ST14, ST19 and ST20.
 
 - **32 records**, all with a name, an angle, an app category and a floor label.
 - **28 with a stored coordinate**, shown as **Estimated location**: the app never recorded where they came from.

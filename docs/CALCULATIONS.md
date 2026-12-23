@@ -16,8 +16,8 @@ step, verified clickable sources, HealthWiz's own choices kept apart from the so
 | Protein, carbohydrate, fat, fiber goals | `js/hw-06` `mref` | worked (`xmacro`) | iomdri, whodiet | IOM report confirmed; its table values (protein g/kg, AMDR, 14 g fiber per 1,000 kcal) still to be checked: the NIH tables blocked automated access. Deficit protein 1.1 g/kg is HealthWiz's choice. |
 | Water goal | `js/hw-05` `computeGoals` | worked (`xwater`) | efsawater (comparison) | 35 mL/kg is HealthWiz's rule; no single verified source (said in the panel). |
 | Stair workout energy (MET + Keytel) | `js/v6-stairs.js` `estimate` | worked (inside `stkcal`, `js/v6-calcx.js`) | compwalk, mifflin, keytel, nistcal | Stair METs checked against the 2024 Compendium. Keytel coefficients are from the full text (abstract does not list them). |
-| Our project's VO₂ / kJ method | `js/v6-stairs.js` `projectVO2` | worked (inside `stkcal`) | f21, uth, mcardle, weir, nistcal | Matches the Group 14 report (Section 3.1): the pulse after climbing is assumed to be PRmax, so the result is an estimated VO₂max (said in the panel). **Added from the report (Section 4.4):** when the pulse after is below the pulse before, the result is shown as not valid instead of a number. 20.1 kJ/L is the report's interpolation of McArdle's values (book located; values cross-checked with Weir). Never saved or scored. |
-| Group 14 study tables (pulse rate, f, T, ω, VO₂, energy, recovery) | `js/v6-f21.js` | — (data for the Lab) | f21 | Raw counts only are stored; tests/61-f21 recomputes Tables 7, 8, 9, 11 and they agree, apart from one rounding (P2 moderate VO₂ 22.95, printed 22.9). **Flag:** Section 4.4's "vigorous gave the highest energy for every participant" holds for 5 of 6 (P2: moderate 87.5 kJ > vigorous 85.1 kJ). |
+| Our project's VO₂ / kJ method | `js/v6-stairs.js` `projectVO2` | worked (inside `stkcal`) | f21, uth, mcardle, weir, nistcal | Matches the Group 14 report (Section 3.1): the pulse after climbing is assumed to be PRmax, so the result is an estimated VO₂max (said in the panel). **Full Report v5 (Section 4.3):** when the pulse after is below the pulse before, the result is shown as not valid instead of a number. 20.1 kJ/L is the report's interpolation of McArdle's values (book located; values cross-checked with Weir). Never saved or scored. |
+| Group 14 study tables (pulse rate, f, T, ω, VO₂, energy, recovery) | `js/v6-f21.js` | — (data for the Lab) | f21 | Raw counts only are stored; tests/61-f21 recomputes Tables 7, 8, 9, 11 and they agree, apart from one rounding (P2 moderate VO₂ 22.95, printed 22.9). Section 4.3 reports the highest model output on A for five participants and C for P2. |
 | Peak heart rate as % of 220 − age | `js/v6-stairs.js` `peak` | worked (`xpeak`) | tanaka | The unsourced "10–20 BPM" margin was removed; Tanaka's 208 − 0.7 × age is shown beside it. |
 | Spire of Trials: vertical speed v = h ÷ t | `js/v6-spire.js` `overview` | formula shown on the card; no Vault entry (no source needed for a division) | none | h is the Stair Sense height n × r; a rise taken from the angle or typed is marked (est.). Boards are personal; the GPS gate (25 m) and the rank rules are HealthWiz's own and are stated on the card. |
 | Cardiac drift index = (mean pulse 2nd half − 1st half) ÷ 1st half × 100 | `js/v6-drift.js` `analyze` | help panel with the worked numbers (`xdrift`); no Vault entry | **none**: the 8:00 minimum, 2:00 warm-up, 90 readings and 15 s gap limits are HealthWiz's own and are stated on the card | Descriptive only: no alert, no 10 % / temperature trigger, no plasma-volume, dehydration or risk claim. "Constant guided pace" is the guide's pace, not a measured cadence. Temperature is optional campus-model context and never an input. |
@@ -163,3 +163,15 @@ Observatory map and the Navigator's Compass in a staircase's Details. Sources `n
 4. Put HealthWiz's own choices in `app`, never in a source's `s`.
 5. Never add an error margin, confidence or range that no source or measurement supports.
 6. Add or update a test in `tests/60-explain.test.mjs` with the arithmetic checked by hand in a comment.
+
+## Group 14 F21 Full Report v5
+
+P1–P6 follow Table 7. Match Table 3 by identity (rows 1, 5, 4, 3, 2, 6).
+Three trials per stair, six 30 s counts per trial after 30 s rest. Divide their sum by 9 minutes for mean recovery BPM.
+Table 8 compares 30–60 s with 180–210 s. Table 11 uses only 30–60 s.
+Neither measures exercise HR or peak HR. Four Table 9 ratios and two Table 11 ratios fall below one.
+Passing this screen does not validate VO₂ or energy. Appendix B displays rounded intermediates. Use full precision, e.g. P2 A angular frequency uses 1012/540 Hz.
+The Lab subtracts paired Table 10 rest before averaging. C rest is (74+70+67+78+79+72)/6 = 73.33… BPM.
+Sample SD uses six participant means with denominator five. No study row enters personal logs, scores or XP.
+Table 2 angles B/C/A 26.43/27.23/28.52 remain stored for compatibility. Appendix D agrees with arctan(rise/run)
+26.41206/27.23733/28.52003 to two places. Show one decimal for experimental comparisons. The cause of the extra hundredths is undocumented.

@@ -5,7 +5,7 @@
     "editing": "Edit this file by hand. Use null for anything unknown. Never fill a field with a guess: the map shows null as \"not surveyed\" or \"unavailable\".",
     "sources": {
       "app": "HealthWiz app data (STAIRS list from the original v5.4.3 app); source and method not recorded",
-      "f21": "HealthWiz Kingdom: Group 14 F21 Full Written Report (v4), Table 2",
+      "f21": "HealthWiz Kingdom: Group 14 F21 Full Written Report (v5), Table 2",
       "osm": "Not used for staircases: the OpenStreetMap export has no staircases (no highway=steps)."
     },
     "fields": {

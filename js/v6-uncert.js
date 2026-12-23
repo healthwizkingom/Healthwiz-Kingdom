@@ -3,7 +3,7 @@
    significance is ever made up. Each panel keeps the original value visible and shows how the result moves when an
    assumption or input changes; a "spread" is the range across those choices, never a confidence interval.
      1 Our project's energy estimate: the energy per litre of oxygen (RER 0.7–1.0, the report's own interpolation of McArdle's
-       19.6 and 21.1 kJ/L), which pulse counts as the peak (3-minute average or first 30 seconds, report Tables 9 and 11) and
+       19.6 and 21.1 kJ/L), which recovery proxy is used (3-minute average or first 30 seconds, report Tables 9 and 11) and
        which resting pulse is used (each student's three measured resting values, Table 10). Group 14 data, or your workout.
      2 Stair workout energy: how much the pace you choose and the method (MET or heart rate) change the estimate.
      3 Resting energy (BMR): how much each input moves it (the equation's own coefficients), and why no ± range is shown. */
@@ -20,17 +20,17 @@ const cmp=(lab,o,n,u)=>'<div class="uccmp"><div class="t">Original<b>'+o+'<small
 /* 1. our project's energy estimate */
 function proj(){const P=HWF21.P,p=Math.min(5,Math.max(0,Z.p)),i=Z.i,x=P[p],rest=Z.rest==='same'?x.rest[i]:Z.rest==='low'?Math.min(...x.rest):Math.max(...x.rest),
   max=Z.pmax==='first'?HWF21.interval(p,i,0):HWF21.pr(p,i),e=kjL(Z.rer),ratio=max/rest,lmin=15.3*ratio*x.w/1000,kj=lmin*3*e,o=HWF21.vo2(p,i);
-  // the spread: every combination of the three choices (2 peaks × 3 resting values × RER 0.7 or 1.0)
+  // the spread: every combination of the three choices (2 recovery proxies × 3 resting values × RER 0.7 or 1.0)
   const all=[];['avg','first'].forEach(m=>{const mx=m==='first'?HWF21.interval(p,i,0):HWF21.pr(p,i);x.rest.forEach(r=>[.7,1].forEach(q=>{if(mx/r>=1)all.push(15.3*mx/r*x.w/1000*3*kjL(q))}))});
   const val=ratio>=1;
-  return card('proj','OUR PROJECT\'S ENERGY ESTIMATE: HOW SURE?','flask','<p>The Group 14 method gives energy in 3 minutes = 15.3 × pulse after ÷ resting pulse × kg ÷ 1000 × 3 × energy per litre of O₂. Three assumptions are not measured. Change them and watch the result.</p>'
+  return card('proj','OUR PROJECT\'S ENERGY ESTIMATE: HOW SURE?','flask','<p>The Group 14 method gives energy in 3 minutes = 15.3 × pulse after ÷ resting pulse × kg ÷ 1000 × 3 × energy per litre of O₂. This classroom model uses recovery at 30–210 s. Neither peak pulse, oxygen use nor energy was measured. Change them and watch the result.</p>'
     +'<p><span class="pxtag">REAL DATA: GROUP 14 STUDY</span></p><p><b>Student and climb</b></p>'+chips('p',p,P.map((s,k)=>[k,s.id]))+chips('i',i,[[0,'Mild (B)'],[1,'Moderate (C)'],[2,'Vigorous (A)']])
     +'<p><b>Energy per litre of oxygen</b> (depends on the fuel burned, the RER, which was not measured)</p><label class="ucr">RER '+Z.rer.toFixed(2)+' → '+fmt(e,2)+' kJ/L<input type="range" min="0.7" max="1" step="0.05" value="'+Z.rer+'" data-in="ucrer" aria-label="Respiratory exchange ratio"></label>'
-    +'<p><b>Which pulse counts as the peak?</b></p>'+chips('pmax',Z.pmax,[['avg','3-minute average (report Table 9)'],['first','First 30 seconds × 2 (Table 11)']])
+    +'<p><b>Which recovery pulse substitutes for the unknown peak?</b></p>'+chips('pmax',Z.pmax,[['avg','3-minute average (report Table 9)'],['first','Count at 30–60 s × 2 (Table 11)']])
     +'<p><b>Which resting pulse?</b> This student\'s were '+x.rest.join(', ')+' BPM before the three climbs.</p>'+chips('rest',Z.rest,[['same','The one before this climb'],['low','Lowest ('+Math.min(...x.rest)+')'],['high','Highest ('+Math.max(...x.rest)+')']])
     +(val?cmp('RER '+Z.rer.toFixed(2)+', '+(Z.pmax==='first'?'first 30 s':'3-min average')+', rest '+rest,o.valid?fmt(o.kj):'not valid',fmt(kj),'kJ'):'<div class="warn">With these choices the pulse after ('+fmt(max)+') is below the resting pulse ('+rest+'): the method is not valid, so no energy is shown.</div>')
-    +(all.length?'<p class="ucsp"><b>Spread across all these choices:</b> '+fmt(Math.min(...all))+' to '+fmt(Math.max(...all))+' kJ ('+all.length+' valid combinations). This is how much the unmeasured assumptions matter; it is not a confidence interval.</p>':'')
-    +'<small class="mut">Worked out: ratio '+fmt(ratio,2)+' → VO₂ '+fmt(15.3*ratio)+' mL/kg/min × '+x.w+' kg ÷ 1000 = '+fmt(lmin,2)+' L/min × 3 min × '+fmt(e,2)+' kJ/L.</small>')}
+    +(all.length?'<p class="ucsp"><b>Spread across all these choices:</b> '+fmt(Math.min(...all))+' to '+fmt(Math.max(...all))+' kJ ('+all.length+' combinations with ratio ≥ 1). This is how much the unmeasured assumptions matter; it is not a confidence interval.</p>':'')
+    +(val?'<small class="mut">Worked out: ratio '+fmt(ratio,2)+' → VO₂ '+fmt(15.3*ratio)+' mL/kg/min × '+x.w+' kg ÷ 1000 = '+fmt(lmin,2)+' L/min × 3 min × '+fmt(e,2)+' kJ/L.</small>':''))}
 
 /* 2. stair workout energy: pace and method */
 function stairs(){const P=HWStairs.profile();

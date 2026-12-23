@@ -148,10 +148,10 @@ function picker(){const q=stair();
     :'<span class="mut">No staircase picked yet. Tap one on the map, or search for it on the map, or check in by GPS.</span>')+'</p>'
     +'<p class="stnote mut">'+STAIRS.length+' stairways at Kolej MARA Kulim: '+CATS.map(c=>CATN[c[1]]+' '+stairsOf(c[1]).length).join(' + ')+'. Bands by angle: '+CATS.map(c=>CATN[c[1]]+' '+BAND_RANGE[c[1]]).join(', ')+'. θ = tan⁻¹(rise ÷ run), from the stairway\'s stored data.</p>'}
 function study(){
-  const row=r=>{const q=STAIRS.find(x=>x.id===r.id);return '<tr><td>'+r.k+' · '+esc(r.n)+' <small class="mut">('+r.id+')</small></td><td>'+r.rise.toFixed(3)+'</td><td>'+r.run.toFixed(3)+'</td><td>'+r.hyp.toFixed(3)+'</td><td>'+r.th.toFixed(2)+'</td><td>'+r.rank+'</td><td>'+CATN[bandOf(q?q.angle:r.th)]+'</td></tr>'};
+  const row=r=>{const q=STAIRS.find(x=>x.id===r.id);return '<tr><td>'+r.k+' · '+esc(r.n)+' <small class="mut">('+r.id+')</small></td><td>'+r.rise.toFixed(3)+'</td><td>'+r.run.toFixed(3)+'</td><td>'+r.hyp.toFixed(3)+'</td><td>'+(Math.atan2(r.rise,r.run)*180/Math.PI).toFixed(1)+'</td><td>'+r.rank+'</td><td>'+CATN[bandOf(q?q.angle:r.th)]+'</td></tr>'};
   return '<div class="card stcard" id="ststudy"><details><summary><b>'+ico('chart')+' OUR MEASURED STAIRWAYS (GROUP 14 STUDY)</b></summary>'
     +'<div class="tscroll"><table class="tbl sttab"><thead><tr><th>Stairway</th><th>rise<br>(m)</th><th>run<br>(m)</th><th>hypotenuse<br>(m)</th><th>θ<br>(°)</th><th>report<br>rank</th><th>app<br>band</th></tr></thead><tbody>'+STUDY.map(row).join('')+'</tbody></table></div>'
-    +'<small class="mut">Measured with tan θ = rise ÷ run. The report ranks these three stairs against each other. The app uses fixed bands for all '+STAIRS.length+' campus stairways (mild &lt; 26°, moderate 26–31.2°, vigorous &gt; 31.2°), so all three are moderate here.</small></details></div>'}
+    +'<small class="mut">Full Report v5, Table 2. Angles from measured rise and run agree with Appendix D at one decimal. The report ranks these three stairs against each other. The app uses fixed bands for all '+STAIRS.length+' campus stairways (mild &lt; 26°, moderate 26–31.2°, vigorous &gt; 31.2°), so all three are moderate here.</small></details></div>'}
 /* ---------- steps per climb as ranges, number of climbs as quick numbers ----------
    Tap a range (its midpoint becomes the default, which can be changed in the number box) and a climb count, then save.
    Custom opens the number box for an exact count. The saved record is unchanged: steps (1–1000) and climbs (1–500). */

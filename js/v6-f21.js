@@ -1,13 +1,8 @@
-/* v6: the Group 14 F21 stair study, as measured. Not part of the original.
-   Source: "HealthWiz Kingdom: Group 14 F21 Full Written Report" (version of 2026-10-10, supplied by the owner; HWSources 'f21').
-   Only the raw measurements are stored here, copied from the report: the pulse counts of every 30-second interval (Appendix A,
-   corrected values per Appendix C), the resting pulse before each climb (Table 10), height and weight (Table 3). Everything
-   else is worked out below with the report's own methods (Section 3.1), so tests/61-f21.test.mjs can recompute the report's
-   Tables 7, 8, 9 and 11 and show they agree.
-   Participants are P1–P6 in the order of the report's Table 7 (six male students aged 18); the app shows no names.
-   Intensities: 0 mild = Staircase B (Block Kenanga, ST14, 26.43°), 1 moderate = C (Block Aisyah, ST19, 27.23°),
-   2 vigorous = A (Generator, ST20, 28.52°); the stair geometry itself is HWStairs.STUDY (js/v6-stairs.js, report Table 2).
-   These are real measurements from a small classroom study, not clinical data: label them as such wherever they appear. */
+/* Group 14 F21 Full Report v5. Table 7 order, Table 3 height and mass matched by identity.
+   Appendix A: three trials per stair, recovery 30–210 s. Table 10: pre-climb pulse.
+   Relative B/ST14, C/ST19, A/ST20 ranks differ from the fixed campus bands (all Moderate).
+   Tables 7–9 and 11 are derived. Recovery substitutes for the missing maximum in the
+   classroom model only. A ratio >= 1 passes one screen and does not validate the estimate. */
 const HWF21=(()=>{
 // counts[p][intensity][trial] = six pulse counts, one per 30 s, taken after a 30 s rest (3 minutes of counting)
 const COUNTS=[
@@ -16,7 +11,7 @@ const COUNTS=[
   // P2
   [[[48,45,40,38,39,35],[50,44,42,37,40,35],[47,46,39,38,38,35]],[[58,62,48,50,52,48],[56,60,46,49,51,50],[57,61,47,48,53,49]],[[64,58,54,56,54,52],[62,60,52,55,53,53],[65,57,55,54,55,53]]],
   // P3
-  [[[32,35,33,34,33,35],[34,36,35,34,36,35],[32,33,32,34,34,33]],[[35,36,37,38,38,39],[37,38,38,39,39,39],[36,37,38,38,38,38]],[[39,40,41,42,42,42],[40,41,42,43,43,43],[39,40,41,41,41,41]]],
+  [[[36,35,34,33,32,31],[38,36,34,32,31,29],[35,33,32,31,30,28]],[[41,39,38,37,36,34],[43,41,39,37,35,33],[40,38,37,35,34,32]],[[45,43,42,40,39,37],[47,45,43,41,39,37],[44,42,40,38,37,35]]],
   // P4
   [[[33,31,30,29,28,28],[35,33,32,31,30,27],[34,32,31,30,29,29]],[[36,34,33,31,29,28],[37,35,34,32,30,28],[40,37,36,34,32,32]],[[41,38,36,35,33,31],[40,39,38,36,35,34],[43,40,39,37,35,33]]],
   // P5
@@ -24,7 +19,7 @@ const COUNTS=[
   // P6
   [[[35,33,32,31,29,27],[34,32,31,30,28,26],[36,34,33,31,30,29]],[[38,35,34,32,30,29],[39,36,35,33,32,30],[38,36,35,33,32,29]],[[42,39,38,36,35,32],[43,40,39,37,36,35],[41,39,37,36,34,32]]]];
 // height (m), weight (kg) from Table 3; resting pulse (BPM) before the mild, moderate and vigorous climb from Table 10
-const P=[{id:'P1',h:1.56,w:40.3,rest:[71,74,73]},{id:'P2',h:1.69,w:63.2,rest:[75,70,77]},{id:'P3',h:1.69,w:79,rest:[79,84,72]},
+const P=[{id:'P1',h:1.56,w:40.3,rest:[71,74,73]},{id:'P2',h:1.69,w:63.2,rest:[75,70,77]},{id:'P3',h:1.69,w:79,rest:[60,67,72]},
   {id:'P4',h:1.68,w:58,rest:[72,78,71]},{id:'P5',h:1.73,w:75,rest:[72,79,74]},{id:'P6',h:1.64,w:52,rest:[70,72,71]}];
 const INT=['Mild','Moderate','Vigorous'],STAIR=['B','C','A'],MIN=3,KJ_L=20.1,KCAL=4.184;
 const sum=a=>a.reduce((s,x)=>s+x,0),mean=a=>sum(a)/a.length;
@@ -46,6 +41,12 @@ function vo2(p,i,pmax,kjL){const max=pmax==='first'?interval(p,i,0):pr(p,i),rest
 function rows(){const out=[];P.forEach((x,p)=>INT.forEach((n,i)=>{const s=shm(p,i),v=vo2(p,i);
   out.push({p:x.id,pi:p,i,int:n,stair:STAIR[i],avg:avgBeat(p,i),pr:pr(p,i),f:s.f,T:s.T,w:s.w,rest:x.rest[i],ratio:v.ratio,vo2:v.ml,lmin:v.lmin,kj:v.kj,kcal:v.kcal,valid:v.valid,bmi:bmi(p),kg:x.w})}));return out}
 /** Facts the report states, checked from the data (never typed in): used by the Trial and the Lab with their reason. */
+function groups(){
+  return STAIR.map((stair,i)=>{
+    const rates=P.map((x,p)=>pr(p,i)),recovery=mean(rates),rest=mean(P.map(x=>x.rest[i]));
+    return {stair,recovery,rest,delta:recovery-rest,sd:Math.sqrt(sum(rates.map(x=>(x-recovery)**2))/(rates.length-1))};
+  });
+}
 function facts(){const R=rows(),by=p=>R.filter(r=>r.pi===p);
   const prRises=P.map((x,p)=>{const r=by(p);return r[0].pr<r[1].pr&&r[1].pr<r[2].pr});
   const rise=P.map((x,p)=>{const r=by(p);return(r[2].pr/r[0].pr-1)*100});
@@ -54,4 +55,4 @@ function facts(){const R=rows(),by=p=>R.filter(r=>r.pi===p);
   return{prRisesAll:prRises.every(Boolean),riseMin:Math.min(...rise),riseMax:Math.max(...rise),rise,
     invalid:R.filter(r=>!r.valid).length,n:R.length,kjTop,vigorousTop:kjTop.filter(t=>t==='Vigorous').length,recov,recovFell:recov.filter(d=>d<0).length,
     restSpread:P.map(x=>Math.max(...x.rest)-Math.min(...x.rest))}}
-return{COUNTS,P,INT,STAIR,totals,avgBeat,pr,shm,interval,bmi,vo2,rows,facts,MIN,KJ_L}})();
+return{COUNTS,P,INT,STAIR,totals,avgBeat,pr,shm,interval,bmi,vo2,rows,groups,facts,MIN,KJ_L}})();

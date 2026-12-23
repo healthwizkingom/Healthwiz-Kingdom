@@ -48,7 +48,7 @@ stairs:{q:'Does a steeper stairway raise my pulse more?',icon:'stairs',
   how:['Before: rest 5 minutes, then count your pulse for 60 seconds.','Climb for the same time at the same comfortable pace.','After: count your pulse straight away (the first 15–30 seconds are closest to the peak).','Log it on the Stairs page (Workout & heart rate), choosing the stairway you climbed.'],
   ctrl:['Same pace each time','Same climbing time','Rested 5 minutes before the "before" pulse','"After" pulse counted straight away'],
   preds:[['up','Steeper stairs give a bigger rise'],['none','No difference'],['down','Steeper stairs give a smaller rise']],
-  conf:['your pace and the number of steps','how rested you were, caffeine and sleep','the time of day and the heat','miscounting the pulse (the Group 14 report found counting errors too)'],
+  conf:['your pace and the number of steps','how rested you were, caffeine and sleep','the time of day and the heat','miscounting the pulse (the Group 14 report notes possible miscounts)'],
   active:1,sample:1,
   obs(sample){if(sample)return f21();const rows=[];let miss=0;
     workouts().forEach(e=>{const m=e.m,s=stair(m.sid),b=+m.hrB,a=+m.hrA;if(!s||!(b>0)||!(a>0)){miss++;return}
@@ -82,9 +82,9 @@ custom:{q:null,icon:'chart',custom:1,
       glab:{LOWER:'Lower half (under '+fmt(med)+' '+I.u+')',HIGHER:'Upper half ('+fmt(med)+' '+I.u+' or more)'}}}}};
 const qOf=t=>t==='custom'?(SERIES[Z.iv].n+' and '+SERIES[Z.dv].n.toLowerCase()+': do they go together?'):TPL[t].q;
 // the Group 14 sample: pulse after (3-minute average) − resting pulse before each climb, by the report's ranking of the stairs
-function f21(){const G=['MILD','MODERATE','VIGOROUS'],N=['Staircase B, 26.43°','Staircase C, 27.23°','Staircase A, 28.52°'];
+function f21(){const G=['MILD','MODERATE','VIGOROUS'],N=['Staircase B, 26.4°','Staircase C, 27.2°','Staircase A, 28.5°'];
   return{rows:HWF21.rows().map(r=>({id:r.p+r.i,g:G[r.i],y:r.pr-r.rest,d:r.p,o:'sample',note:r.p+', '+N[r.i]+': '+fmt(r.rest)+' → '+fmt(r.pr)+' BPM'})),
-    groups:G,miss:0,unit:'BPM',sampleNote:'Group 14 study: 6 students, 3 climbs each, ranked by the report (all three stairways are in the app\'s moderate band).'}}
+    groups:G,miss:0,unit:'BPM',sampleNote:'Group 14 study: 6 students, 3 staircases each, 3 trials per staircase. Mean recovery pulse (30–210 s) minus pre-climb pulse. Relative ranks (all three stairways are in the app\'s moderate band).'}}
 
 /* ---------- results and the conclusion rule ---------- */
 const MIN_N=3;
@@ -169,10 +169,10 @@ function expResults(){const T=TPL[Z.t],R=results(Z.t),u=R.O.unit,has=R.G.some(x=
     +table(R)+'<div class="labverdict"><b>What this shows</b><p>'+esc(conclusion(R,Z.t))+'</p></div>'+nav(1,'WRITE MY REPORT ▶')+'</div>'}
 function report(t){const T=TPL[t],R=results(t),pred=(T.preds.find(p=>p[0]===Z.pred)||['',''])[1],ctrl=Z.ctrl||T.ctrl.map(()=>1),kept=T.ctrl.filter((c,i)=>ctrl[i]),lost=T.ctrl.filter((c,i)=>!ctrl[i]);
   return[['Question',qOf(t)],['Prediction',pred],
-    ['Method','Changed: '+(T.custom?SERIES[Z.iv].n:T.iv)+'. Measured: '+(T.custom?SERIES[Z.dv].n:T.dv)+'. Kept the same: '+(kept.join('; ')||'none ticked')+'. Data: '+(Z.sample&&T.sample?'the Group 14 study (measured by other students)':'my own HealthWiz entries')+'.'],
+    ['Method',R.O.sampleNote ? R.O.sampleNote+' Pace and step count were uncontrolled.' : 'Changed: '+(T.custom?SERIES[Z.iv].n:T.iv)+'. Measured: '+(T.custom?SERIES[Z.dv].n:T.dv)+'. Kept the same: '+(kept.join('; ')||'none ticked')+'. Data: '+(Z.sample&&T.sample?'the Group 14 study (measured by other students)':'my own HealthWiz entries')+'.'],
     ['Observations',R.N+' observation'+(R.N===1?'':'s')+': '+R.G.map(x=>x.name+' '+x.n).join(', ')+(R.O.miss?'; '+R.O.miss+' left out ('+(R.O.missWhy||'missing values')+')':'')+'.'],
     ['Results',R.G.filter(x=>x.n).map(x=>x.name+': average '+fmt(x.mean)+' '+R.O.unit+' (n = '+x.n+')').join('; ')||'No observations yet.'],
-    ['Limitations',(lost.length?'Not kept the same: '+lost.join('; ')+'. ':'')+'Other things that could matter: '+T.conf.join('; ')+'. Small numbers of observations; a link in time does not show cause.'],
+    ['Limitations',(!R.O.sampleNote&&lost.length?'Not kept the same: '+lost.join('; ')+'. ':'')+'Other things that could matter: '+T.conf.join('; ')+'. Small numbers of observations; a link in time does not show cause.'],
     ['Conclusion',conclusion(R,t)]]}
 function expReport(){const P=report(Z.t);
   return '<div class="card labrep" id="labrep"><h3>'+ico('scroll')+' MY INVESTIGATION REPORT</h3>'+P.map(p=>'<h4>'+p[0].toUpperCase()+'</h4><p>'+esc(p[1])+'</p>').join('')

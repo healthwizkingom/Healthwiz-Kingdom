@@ -11,17 +11,17 @@ const ico=(n,s)=>HWPixel.icon(n,s||1);
 const r1=x=>Math.round(x*10)/10,fmt=x=>r1(x).toLocaleString('en');
 const SAMPLE='<span class="pxtag">REAL DATA: GROUP 14 STUDY</span>',MINE='<span class="pxtag">YOUR DATA</span>';
 // each question: id, tag, q (text), choices [{t, ok}], why (shown after any answer), hint, data() → HTML
-function questions(){const F=HWF21.facts(),R=HWF21.rows(),by=i=>R.filter(r=>r.i===i),avgPR=[0,1,2].map(i=>by(i).reduce((s,r)=>s+r.pr,0)/6);
+function questions(){const F=HWF21.facts(),R=HWF21.rows(),groups=HWF21.groups(),avgPR=groups.map(g=>g.recovery);
   const topA=HWF21.P.every((x,p)=>{const r=R.filter(q=>q.pi===p);return r[2].pr>r[0].pr&&r[2].pr>r[1].pr});
   const bmiMax=R.filter(r=>r.i===0).reduce((b,r)=>r.bmi>b.bmi?r:b),riseMax=F.rise.indexOf(Math.max(...F.rise)),bmiP=HWF21.P[bmiMax.pi].id,riseP=HWF21.P[riseMax].id;
   const bad=R.find(r=>!r.valid);
   const Q=[
-  {id:'steep',tag:SAMPLE,q:'In the Group 14 study, which staircase gave the highest pulse rate after climbing, for every one of the six students?',
-    choices:[{t:'Staircase A (Generator, 28.52°), the steepest',ok:topA},{t:'Staircase B (Block Kenanga, 26.43°), the least steep',ok:false},{t:'It was a different staircase for each student',ok:!topA}],
+  {id:'steep',tag:SAMPLE,q:'In the Group 14 study, which staircase gave the highest mean recovery pulse (30–210 s), for every one of the six students?',
+    choices:[{t:'Staircase A (Generator, 28.5°), the steepest',ok:topA},{t:'Staircase B (Block Kenanga, 26.4°), the least steep',ok:false},{t:'It was a different staircase for each student',ok:!topA}],
     hint:'Compare each student\'s three pulse rates (mild, moderate, vigorous).',
-    why:topA?'For all six students the vigorous climb on Staircase A gave the highest pulse rate (report, Table 7), which matches the ranking by angle.':'The highest pulse rate was not always on the same staircase.',
-    data:()=>HWLab.bars(avgPR.map(r1),['B 26.43°','C 27.23°','A 28.52°'],'BPM','Average pulse rate after each staircase')+tbl(['Student','Mild (B)','Moderate (C)','Vigorous (A)'],HWF21.P.map((x,p)=>[x.id].concat(R.filter(q=>q.pi===p).map(q=>fmt(q.pr))))),
-    note:'Bars: the average of the six students. Table: each student, in BPM.'},
+    why:topA?'For all six students the vigorous climb on Staircase A gave the highest mean recovery pulse (report, Table 7), which matches the ranking by angle.':'The highest pulse rate was not always on the same staircase.',
+    data:()=>HWLab.bars(avgPR.map(r1),['B 26.4°','C 27.2°','A 28.5°'],'BPM','Mean recovery pulse 30–210 s after each staircase')+tbl(['Student','Mild (B)','Moderate (C)','Vigorous (A)'],HWF21.P.map((x,p)=>[x.id].concat(R.filter(q=>q.pi===p).map(q=>fmt(q.pr))))),
+    note:'Mean ± sample SD, then mean pre-climb pulse (BPM, n = 6): '+groups.map(g=>g.stair+' '+g.recovery.toFixed(1)+' ± '+g.sd.toFixed(1)+', rest '+g.rest.toFixed(1)).join(' · ')},
   {id:'bmi',tag:SAMPLE,q:'Did the student with the highest BMI have the biggest rise in pulse rate from the mild to the vigorous climb?',
     choices:[{t:'Yes: the highest BMI had the biggest rise',ok:bmiP===riseP},{t:'No: in this group of six, BMI did not predict the rise',ok:bmiP!==riseP},{t:'BMI and pulse cannot be compared at all',ok:false}],
     hint:'Find the student with the highest BMI, then the student with the biggest rise.',
@@ -31,26 +31,26 @@ function questions(){const F=HWF21.facts(),R=HWF21.rows(),by=i=>R.filter(r=>r.i=
   {id:'valid',tag:SAMPLE,q:bad.p+'\'s pulse after the '+bad.int.toLowerCase()+' climb averaged '+fmt(bad.pr)+' BPM, but the resting pulse before it was '+bad.rest+' BPM. The formula gives VO₂ = '+fmt(bad.vo2)+' mL/kg/min. What should be done with this number?',
     choices:[{t:'Use it: it is simply a low VO₂',ok:false},{t:'Do not interpret it: the pulse after is below the resting pulse, so it cannot be a maximum',ok:true},{t:'Round it up to 15.3',ok:false}],
     hint:'The formula assumes the pulse after climbing is the highest pulse. Is it higher than at rest?',
-    why:'pulse after ÷ resting pulse = '+fmt(bad.pr)+' ÷ '+bad.rest+' = '+(Math.round(bad.ratio*100)/100)+', below 1. The report marks '+F.invalid+' of its '+F.n+' results like this and does not interpret them (Section 4.4).',
-    data:()=>tbl(['Result','Pulse after ÷ rest','VO₂ (mL/kg/min)','Usable?'],R.map(r=>[r.p+' '+r.int.toLowerCase(),(Math.round(r.ratio*100)/100).toFixed(2),fmt(r.vo2),r.valid?'yes':'no: below 1'])),
-    note:'All 18 results of the study.'},
+    why:'pulse after ÷ resting pulse = '+fmt(bad.pr)+' ÷ '+bad.rest+' = '+(Math.round(bad.ratio*100)/100)+', below 1. The report marks '+F.invalid+' of its '+F.n+' results like this and does not interpret them (Section 4.3).',
+    data:()=>tbl(['Result','Pulse after ÷ rest','VO₂ (mL/kg/min)','Ratio ≥ 1?'],R.map(r=>[r.p+' '+r.int.toLowerCase(),(Math.round(r.ratio*100)/100).toFixed(2),fmt(r.vo2),r.valid?'yes':'no: below 1'])),
+    note:'A ratio ≥ 1 does not validate the VO₂ estimate. Recovery pulse is not maximum pulse.'},
   {id:'cause',tag:SAMPLE,q:'Steeper stairs went with higher pulse rates in the study. Does this prove that the steepness caused the higher pulse?',
     choices:[{t:'Yes, it is proven',ok:false},{t:'It supports the idea, but pace and the number of steps were not controlled, so they could explain part of it',ok:true},{t:'No, steepness has no effect at all',ok:false}],
     hint:'What else changed between the climbs, apart from the staircase?',
-    why:'The report lists uncontrolled pace and step count, a small angle range (2.09°) and six participants as limitations (Section 4.7). A pattern that fits a prediction supports it; it does not prove it.',
-    data:()=>'<p>Angles: 26.43°, 27.23°, 28.52° (a range of 2.09°). Six male students aged 18; one session each.</p>'},
+    why:'The report lists uncontrolled pace and step count, a small angle range (about 2.1°) and six participants as limitations (Section 4.6). A pattern that fits a prediction supports it; it does not prove it.',
+    data:()=>'<p>Angles: 26.4°, 27.2°, 28.5° (a range of about 2.1°). Six male students aged 18; three trials per staircase.</p>'},
   {id:'next',tag:SAMPLE,q:'Many pulses counted after climbing were lower than expected. Which change would bring the measured pulse closest to the true peak?',
     choices:[{t:'Count the pulse in the first 15–30 seconds straight after climbing',ok:true},{t:'Count for longer, over 5 minutes',ok:false},{t:'Rest for a minute before counting',ok:false}],
     hint:'Compare the first 30-second count with the 3-minute average.',
-    why:'The pulse falls during recovery, so counting straight away is nearest the peak. The report recommends it (Section 4.8); using the first 30 seconds made '+(18-HWF21.P.reduce((n,x,p)=>n+[0,1,2].filter(i=>HWF21.vo2(p,i,'first').ratio<1).length,0))+' of 18 results usable instead of '+(F.n-F.invalid)+'.',
-    data:()=>HWLab.bars(HWF21.P.map((x,p)=>r1(HWF21.interval(p,2,0))),HWF21.P.map(x=>x.id),'BPM','First 30 seconds after the vigorous climb')+tbl(['Student','First 30 s','3-minute average'],HWF21.P.map((x,p)=>[x.id,fmt(HWF21.interval(p,2,0)),fmt(HWF21.pr(p,2))])),
+    why:'Section 4.7 recommends less delay. Table 11 still starts at 30 s. Using 30–60 s instead of 30–210 s gave ratios ≥ 1 for '+(F.n-HWF21.P.reduce((n,x,p)=>n+[0,1,2].filter(i=>HWF21.vo2(p,i,'first').ratio<1).length,0))+' of '+F.n+' results instead of '+(F.n-F.invalid)+'.',
+    data:()=>HWLab.bars(HWF21.P.map((x,p)=>r1(HWF21.interval(p,2,0))),HWF21.P.map(x=>x.id),'BPM','Recovery 30–60 s after the vigorous climb')+tbl(['Student','30–60 s','3-minute average'],HWF21.P.map((x,p)=>[x.id,fmt(HWF21.interval(p,2,0)),fmt(HWF21.pr(p,2))])),
     note:'After the vigorous climb, BPM.'},
-  {id:'claim',tag:SAMPLE,q:'The report says the vigorous climb gave the highest energy release for every student. Checking its own Table 9, is that right?',
+  {id:'claim',tag:SAMPLE,q:'Did the vigorous climb give the highest estimated energy for every student in Table 9?',
     choices:[{t:'Yes, for all six',ok:F.vigorousTop===6},{t:'For '+F.vigorousTop+' of the six: for one student the moderate climb was higher',ok:F.vigorousTop===5},{t:'For none of them',ok:F.vigorousTop===0}],
     hint:'For each student, find the largest of the three energy values.',
-    why:'Highest energy by student: '+HWF21.P.map((x,p)=>x.id+' '+F.kjTop[p].toLowerCase()).join(', ')+'. Checking a claim against the data is good science, even in your own report.',
-    data:()=>tbl(['Student','Mild (kJ)','Moderate (kJ)','Vigorous (kJ)'],HWF21.P.map((x,p)=>[x.id].concat(R.filter(q=>q.pi===p).map(q=>fmt(q.kj))))),
-    note:'Estimated energy in 3 minutes (report, Table 9).'}];
+    why:'Highest model output by student: '+HWF21.P.map((x,p)=>x.id+' '+F.kjTop[p].toLowerCase()).join(', ')+'. Checking a claim against the data is good science, even in your own report.',
+    data:()=>tbl(['Student','Mild (kJ)','Moderate (kJ)','Vigorous (kJ)'],HWF21.P.map((x,p)=>[x.id].concat(R.filter(q=>q.pi===p).map(q=>fmt(q.kj)+(q.valid?'':' ‡'))))),
+    note:'Classroom estimates for 3 minutes (Table 9). ‡ Below-rest ratio. Do not interpret these values.'}];
   const mine=HWLab.TPL.stairs.obs(0);
   if(mine.rows.length){const z=HWLab.Z(),keep={pred:z.pred,sample:z.sample};z.pred='up';z.sample=0;const R2=HWLab.results('stairs');z.pred=keep.pred;z.sample=keep.sample;
     const ins=R2.verdict==='insufficient',lean=!ins&&R2.diff>0;

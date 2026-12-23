@@ -1420,11 +1420,7 @@ Luna replaces Medius in the event speech bubbles; the art is a hand-placed pixel
 
 ## Master prompt Stage 3: the Science Laboratory, with the owner's F21 report (`js/v6-f21.js`, `js/v6-lab.js`, `js/v6-trial.js`, `js/v6-vault.js`, `js/v6-uncert.js`)
 
-- **The report.** The owner supplied "HealthWiz Kingdom: Group 14 F21 Full Written Report" (2026-10-10) as the source for
-  now. `js/v6-f21.js` stores only its raw measurements (Appendix A counts, Table 10 resting pulses, Table 3 height and weight,
-  participants as P1–P6) and works out every table; `tests/61-f21.test.mjs` shows they agree with Tables 3, 7, 8, 9 and 11.
-  Flags (also in `docs/CALCULATIONS.md` and the source record): one rounding (P2 moderate VO₂ 22.95, printed 22.9), and
-  Section 4.4's "vigorous gave the highest energy for every participant" holds for 5 of 6 (P2: moderate 87.5 kJ > 85.1 kJ).
+- **The report.** Group 14 F21 Full Report v5 supersedes previous records. The educational dataset uses Appendix A, Table 10 and Table 3 matched to Table 7 order. See CALCULATIONS.md for precision and interpretation.
   From the report the Stairs page's project method now says "not valid" when the pulse after is below the pulse before.
 - **Science Laboratory** (route `lab`, doorway at the end of the Health Hall and in Ask Luna; navigation order unchanged):
   * Be Your Own Experiment: question → prediction → plan (variables, controls, how to measure, safety) → results → report,

@@ -62,7 +62,7 @@ test('manifest: standalone, colours, scope and icons that exist at their stated 
 
 test('opened from a file: no manifest, no service worker, settings explain it already works offline', async () => {
   const { page, ctx, errors } = await openApp();
-  await page.waitForSelector('.wl');
+  await page.waitForFunction(() => typeof HWLoader !== 'undefined' && HWLoader.done);
   assert.equal(await page.locator('link[rel="manifest"]').count(), 0);
   const st = await page.evaluate(() => HWPwa.status());
   assert.equal(st.sw, 'off');
@@ -70,8 +70,8 @@ test('opened from a file: no manifest, no service worker, settings explain it al
   const t = await page.textContent('#v6pwa');
   assert.match(t, /APP & OFFLINE/);
   assert.match(t, /Opened from a file/);
-  // the card sits just above Backup & Restore
-  assert.ok(await page.evaluate(() => document.getElementById('v6pwa').nextElementSibling.id === 'bkp'));
+  // Settings now groups offline access separately from backups.
+  assert.ok(await page.evaluate(() => document.getElementById('v6pwa').closest('details').dataset.group === 'Live data & offline access'));
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -88,7 +88,7 @@ async function served(viewport) {
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
   await page.goto(base);
-  await page.waitForSelector('.wl');
+  await page.waitForFunction(() => typeof HWLoader !== 'undefined' && HWLoader.done);
   return { page, ctx, errors };
 }
 
@@ -101,7 +101,7 @@ test('served over http://localhost: installable links, offline copy, works with 
   const cached = await page.evaluate(async name => (await (await caches.open(name)).keys()).length, cacheName);
   assert.ok(cached >= 50, 'whole shell cached: ' + cached);
   await page.reload();
-  await page.waitForSelector('.wl');
+  await page.waitForFunction(() => typeof HWLoader !== 'undefined' && HWLoader.done);
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'page is controlled after reload');
   await page.waitForFunction(() => HWPwa.status().sw === 'ready');
   assert.equal(await page.evaluate(() => HWEvents.recent('app:offline-ready').at(-1).first), false, 'only the first save is announced');
@@ -116,7 +116,7 @@ test('served over http://localhost: installable links, offline copy, works with 
 
   // a full reload with no network still opens the app, and logging still saves
   await page.reload();
-  await page.waitForSelector('.wl');
+  await page.waitForFunction(() => typeof HWLoader !== 'undefined' && HWLoader.done);
   assert.match(await page.textContent('#v6net'), /OFFLINE/);
   await page.evaluate(() => go('water'));
   await page.click('[data-a="wa"][data-v="250"]');
@@ -162,9 +162,11 @@ test('an existing service worker updates the offline shell and keeps saved logs'
 
     await ctx.setOffline(true);
     await page.reload();
-    await page.waitForSelector('.wl');
+    await page.waitForFunction(() => typeof HWLoader !== 'undefined' && HWLoader.done);
     await page.waitForSelector('#v6net');
     const cachedControls = await page.evaluate(() => fetch('js/v6-world-stairs.js').then(response => response.text()));
+    assert.deepEqual(await page.evaluate(() => HWF21.P[2].rest), [60,67,72]);
+    assert.deepEqual(await page.evaluate(() => HWF21.groups().map(g => g.recovery.toFixed(1))), ['75.7','84.3','90.6']);
     assert.match(cachedControls, /world-toolbar/);
     assert.doesNotMatch(cachedControls, /world-toolbar-legacy/);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('healthwiz')).e.at(-1).v), 250);
@@ -179,6 +181,7 @@ test('install button appears with the browser prompt, and the prompt is used onc
   await page.evaluate(() => go('set'));
   assert.doesNotMatch(await page.textContent('#v6pwa'), /INSTALL HEALTHWIZ/);
   await page.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.__asked = 0; e.prompt = () => { __asked++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); });
+  await page.click('details:has(#v6pwa) > summary');
   await page.click('[data-a="pwainst"]');
   assert.equal(await page.evaluate(() => __asked), 1);
   assert.equal(await page.locator('[data-a="pwainst"]').count(), 0, 'one-shot prompt');

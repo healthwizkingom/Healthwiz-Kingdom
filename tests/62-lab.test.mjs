@@ -73,7 +73,7 @@ test('too few observations: "not enough evidence yet"; the Group 14 sample is la
   assert.match(await txt(page, '.labverdict'), /Not enough evidence yet\. Mild: 2 · Moderate: 0 · Vigorous: 0\. HealthWiz compares groups only when each has at least 3 observations \(a rule of thumb, not a statistical test\)/);
   await page.click('[data-a="labsample"][data-v="1"]');
   const t = await txt(page, '.labsec');
-  assert.match(t, /SAMPLE Group 14 study: 6 students, 3 climbs each[\s\S]*not yours/);
+  assert.match(t, /SAMPLE Group 14 study: 6 students, 3 staircases each[\s\S]*not yours/);
   assert.match(t, /n = 6[\s\S]*n = 6[\s\S]*n = 6/);
   assert.match(t, /This is not proof: 18 observations from six other students/);
   await page.click('.labtbl summary');
@@ -96,10 +96,10 @@ test('Evidence Trial: one question at a time, hint, wrong answers cost nothing, 
   assert.match(await txt(page, '.trial'), /Well reasoned[\s\S]*Table 7[\s\S]*THE DATA[\s\S]*P1/);
   const s = await state(page);
   assert.equal(s.xp, xp0 + 5); assert.equal(s.lab.tr.steep.ok, 1);
-  await page.click('[data-a="trgo"][data-i="0"]').catch(() => {});
+  assert.match(await txt(page, '.trial'), /75\.7 ± 14\.4, rest 70\.0.*84\.3 ± 16\.9, rest 73\.3.*90\.6 ± 16\.2, rest 73\.0/);
   // the report-checking question: the right answer is worked out from Table 9 (5 of 6)
   await page.evaluate(() => { HWTrial.Z().i = 5; render(); });
-  assert.match(await txt(page, '#trq'), /vigorous climb gave the highest energy release for every student/);
+  assert.match(await txt(page, '#trq'), /vigorous climb give the highest estimated energy for every student/);
   await page.click('[data-a="trpick"][data-k="1"]');
   assert.match(await txt(page, '.trfb'), /Well reasoned[\s\S]*P2 moderate/);
   // your own data: 3 mild and 3 vigorous workouts are enough to compare, and the averages lean that way
@@ -141,8 +141,10 @@ test('Uncertainty Engine: original kept, assumptions move the result, the spread
   await page.$eval('[data-in="ucrer"]', i => { i.value = '1'; i.dispatchEvent(new Event('change', { bubbles: true })); });
   t = await txt(page, '#unc-proj');
   assert.match(t, /RER 1\.00 → 21\.1 kJ\/L[\s\S]*Original 85\.1 kJ[\s\S]*With your choices 89\.4 kJ/);
-  // P3 mild: 67.8 after, 79 rest → not valid, no number
+  // P3 mild now passes the ratio screen. P4 mild remains below rest.
   await page.click('[data-a="ucset"][data-f="p"][data-v="2"]'); await page.click('[data-a="ucset"][data-f="i"][data-v="0"]');
+  assert.match(await txt(page, '#unc-proj'), /Original 79\.6 kJ/);
+  await page.click('[data-a="ucset"][data-f="p"][data-v="3"]');
   assert.match(await txt(page, '#unc-proj'), /method is not valid, so no energy is shown/);
   await page.click('[data-a="ucset"][data-f="k"][data-v="bmr"]');
   const b0 = await txt(page, '#unc-bmr');

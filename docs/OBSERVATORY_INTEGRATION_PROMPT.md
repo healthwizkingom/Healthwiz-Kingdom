@@ -53,8 +53,7 @@ Findings from reading the code (read-only; file:line references are to the code 
    are cached on first use.
 4. **Refresh and Back keep today's behaviour** (no new browser history). Remember the selected staircase, map view, mode
    and panel state in sessionStorage, so going back to the Observatory restores them.
-5. **F21:** the Group 14 F21 Full Written Report (v4) used by the prototype is the latest approved version (the owner
-   confirmed nothing newer exists). Its values for ST14, ST19 and ST20 match `HWStairs.STUDY`.
+5. **F21:** the Group 14 F21 Full Written Report (v5) supersedes v4. Its values for ST14, ST19 and ST20 match `HWStairs.STUDY`.
 
 ---
 
