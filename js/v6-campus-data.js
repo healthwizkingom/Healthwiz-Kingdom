@@ -2,7 +2,7 @@
    original. Integration Phase 1 (docs/OBSERVATORY_INTEGRATION_PROMPT.md).
    * One copy of the staircases: the records are built when needed from STAIRS (js/hw-02-core.js, the original v5.4.3
      data), HWStairs.STUDY (js/v6-stairs.js, the Group 14 F21 report, Table 2: ST14, ST19, ST20) and the survey overlay
-     data/stair-survey.json (made from the Word sheet by tools/import_stair_sheet.py). The record fields and labels
+     data/stair-survey.json (made from the Word sheet by tools/import_survey_table.py). The record fields and labels
      follow the prototype (prototypes/campus-observatory/data/staircases.json and js/survey.js). Nothing is written
      back into STAIRS. Statuses, shared coordinates, notes and "Needs checking" are worked out here, not stored.
    * The survey file is fetched only over http(s). Opened from the device (file://, the single-file build) it is
@@ -14,7 +14,7 @@
      in a URL. */
 const HWCampusData=(()=>{
 const APP='HealthWiz stair list (STAIRS, js/hw-02-core.js); the owner confirmed on 2026-10-24 that its coordinates are real';
-const APPA='HealthWiz stair list (STAIRS, js/hw-02-core.js)';
+const APPA='Group 14 F21 Full Report v5, Appendix D (survey angle)';
 const F21='Group 14 F21 Full Written Report (v5), Table 2';
 const STEEP=45; // degrees: a stored angle above this is unusually steep for a staircase, so it is flagged for re-measurement
 const CK='hw_obs_ctx',SURVEY='data/stair-survey.json';

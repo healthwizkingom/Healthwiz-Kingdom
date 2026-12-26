@@ -121,8 +121,8 @@
     {
      "flight": 1,
      "risers": 11,
-     "riser_cm": 32.0,
-     "tread_cm": 90.0,
+     "riser_cm": 10.67,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -133,8 +133,8 @@
     {
      "flight": 2,
      "risers": 11,
-     "riser_cm": 32.0,
-     "tread_cm": 90.0,
+     "riser_cm": 10.67,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -145,8 +145,8 @@
     {
      "flight": 3,
      "risers": 11,
-     "riser_cm": 32.0,
-     "tread_cm": 90.0,
+     "riser_cm": 10.67,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -157,8 +157,8 @@
     {
      "flight": 4,
      "risers": 11,
-     "riser_cm": 32.0,
-     "tread_cm": 90.0,
+     "riser_cm": 10.67,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -169,8 +169,8 @@
     {
      "flight": 5,
      "risers": 11,
-     "riser_cm": 32.0,
-     "tread_cm": 90.0,
+     "riser_cm": 10.67,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -555,8 +555,8 @@
     {
      "flight": 1,
      "risers": 13,
-     "riser_cm": 16.9,
-     "tread_cm": 31.1,
+     "riser_cm": 14.9,
+     "tread_cm": 30.0,
      "width_cm": null,
      "totalRise_cm": null,
      "heading_deg": null,
@@ -1571,66 +1571,6 @@
    "message": "5.35145, 100.53777 read from the table."
   },
   {
-   "stair": "ST03",
-   "field": "flight 1 riser height",
-   "level": "check",
-   "message": "32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 1 tread depth",
-   "level": "check",
-   "message": "90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 2 riser height",
-   "level": "check",
-   "message": "32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 2 tread depth",
-   "level": "check",
-   "message": "90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 3 riser height",
-   "level": "check",
-   "message": "32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 3 tread depth",
-   "level": "check",
-   "message": "90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 4 riser height",
-   "level": "check",
-   "message": "32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 4 tread depth",
-   "level": "check",
-   "message": "90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 5 riser height",
-   "level": "check",
-   "message": "32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo."
-  },
-  {
-   "stair": "ST03",
-   "field": "flight 5 tread depth",
-   "level": "check",
-   "message": "90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo."
-  },
-  {
    "stair": "ST04",
    "field": "flight 1 tread depth",
    "level": "check",
@@ -1815,6 +1755,18 @@
    "field": "By / Date / Tool",
    "level": "check",
    "message": "Not given for the new measurements: shown as \"survey record incomplete\"."
+  },
+  {
+   "stair": "ST03",
+   "level": "note",
+   "field": "Step dimensions",
+   "message": "Full Report v5 Appendix D supersedes the sheet (10.67 / 30.0 cm)."
+  },
+  {
+   "stair": "ST14",
+   "level": "note",
+   "field": "Step dimensions",
+   "message": "Full Report v5 Appendix D supersedes the sheet (14.9 / 30.0 cm)."
   }
  ]
 }

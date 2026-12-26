@@ -1,8 +1,8 @@
 /* v6: the staircases added after the original list, the fixed step counts and the photos (owner's request, 2026-10-24). Not part of
    the original. Loaded right after the original modules so STAIRS (js/hw-02-core.js) is complete for everything that reads it.
-   * ST01 (Tangga dalam Blok E) and ST34-ST38 are appended; names and coordinates are from the owner's list and GPS readings, the angle
+   * ST01 (Tangga dalam Blok E) and ST33-ST37 are appended; names and coordinates are from the owner's list and GPS readings, the angle
      is calculated: tan(angle) = riser / run, from the measured step (tools/import_survey_table.py has the same numbers).
-   * steps: steps per flight of every stair, from the survey table (data/stair-survey.json). A climb needs no step range.
+   * steps: steps per flight of every stair, from the survey table (data/stair-survey.json), checked against v5 Appendix D. A climb needs no step range.
    * photo: assets/stairs/<id>.webp from the survey document; a few stairs share another's photo (listed, flagged "check" in the records). */
 (()=>{
 const NEW=[{"id": "ST33", "cat": "VIGOROUS", "name": "Tangga dusun durian ke kolam ikan (Laman Ibrahim)", "floor": "G level", "angle": 36.81, "lat": 5.352826, "lng": 100.538445},

@@ -52,7 +52,8 @@ stairs:{q:'Does a steeper stairway raise my pulse more?',icon:'stairs',
   active:1,sample:1,
   obs(sample){if(sample)return f21();const rows=[];let miss=0;
     workouts().forEach(e=>{const m=e.m,s=stair(m.sid),b=+m.hrB,a=+m.hrA;if(!s||!(b>0)||!(a>0)){miss++;return}
-      rows.push({id:e.id,g:band(s.angle),y:a-b,d:e.d,o:hrOrigin(m),note:s.name+' ('+s.angle+'°): '+b+' → '+a+' BPM'})});
+      const angle=Number.isFinite(m.angle)?m.angle:s.angle;
+      rows.push({id:e.id,g:band(angle),y:a-b,d:e.d,o:hrOrigin(m),note:s.name+' ('+angle+'°): '+b+' → '+a+' BPM'})});
     return{rows,groups:['MILD','MODERATE','VIGOROUS'],miss,missWhy:'workouts without a pulse before and after, or without a listed stairway',unit:'BPM'}}},
 recovery:{q:'Does my pulse recover faster over the weeks?',icon:'pulse',
   iv:'Time: my earlier workouts compared with my later ones',dv:'1-minute drop: pulse just after − pulse 1 minute later (BPM)',

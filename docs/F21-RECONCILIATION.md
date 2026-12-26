@@ -81,6 +81,11 @@ Table 8 P3 increase from B to A changes from 21.5% to 24.4%. Recovery fell from 
 
 ## Changed files
 
+- `js/hw-02-core.js`
+- `tools/import_survey_table.py`
+- `data/stair-survey.json`
+- `data/stair-survey-report.md`
+- `js/v6-stairs-data.js`
 - `docs/ARCHITECTURE_AUDIT.md`
 - `docs/CALCULATIONS.md`
 - `docs/OBSERVATORY_INTEGRATION_PROMPT.md`
@@ -104,3 +109,48 @@ Table 8 P3 increase from B to A changes from 21.5% to 24.4%. Recovery fell from 
 - `tests/62-lab.test.mjs`
 - `tests/66-campus.test.mjs`
 - `docs/F21-RECONCILIATION.md`
+
+## Campus cross-check against Appendix D
+
+All 36 flight and step counts agree. Ten fixed bands change with the corrected catalogue. No coordinates, route IDs or stored sessions change. New climbs use the updated band and existing score weights. Historical records keep their saved angle and band where present. The old standalone prototype and TypeScript snapshots use a different numbering system and are not loaded by the deployed dashboard.
+
+|ID|Previous angle and band|Appendix D angle and band|Source used in catalogue|
+|---|---|---|---|
+|ST01|37.35° Vigorous|37.35° Vigorous|Appendix D|
+|ST02|14.25° Mild|24.61° Mild|Appendix D|
+|ST03|19.60° Mild|19.57° Mild|Appendix D|
+|ST04|20.94° Mild|20.94° Mild|Appendix D|
+|ST05|21.80° Mild|21.80° Mild|Appendix D|
+|ST06|23.96° Mild|23.96° Mild|Appendix D|
+|ST07|24.45° Mild|24.45° Mild|Appendix D|
+|ST09|24.72° Mild|24.72° Mild|Appendix D|
+|ST10|24.86° Mild|24.86° Mild|Appendix D|
+|ST11|25.71° Mild|26.91° Moderate|Appendix D|
+|ST12|25.85° Mild|25.84° Mild|Appendix D|
+|ST13|26.00° Moderate|25.99° Mild|Appendix D|
+|ST14|26.43° Moderate|26.41° Moderate|Table 2|
+|ST15|26.57° Moderate|27.02° Moderate|Appendix D|
+|ST16|26.60° Moderate|24.61° Mild|Appendix D|
+|ST17|26.60° Moderate|32.97° Vigorous|Appendix D|
+|ST18|27.00° Moderate|26.57° Moderate|Appendix D|
+|ST19|27.23° Moderate|27.24° Moderate|Table 2|
+|ST20|28.52° Moderate|28.52° Moderate|Table 2|
+|ST21|28.86° Moderate|24.51° Mild|Appendix D|
+|ST22|29.44° Moderate|29.44° Moderate|Appendix D|
+|ST23|31.20° Moderate|41.21° Vigorous|Appendix D|
+|ST24|31.21° Vigorous|31.21° Vigorous|Appendix D|
+|ST25|31.30° Vigorous|32.01° Vigorous|Appendix D|
+|ST26|31.52° Vigorous|31.52° Vigorous|Appendix D|
+|ST27|34.02° Vigorous|37.03° Vigorous|Appendix D|
+|ST28|37.20° Vigorous|34.99° Vigorous|Appendix D|
+|ST29|37.84° Vigorous|24.86° Mild|Appendix D|
+|ST30|59.76° Vigorous|23.96° Mild|Appendix D|
+|ST31|60.13° Vigorous|24.25° Mild|Appendix D|
+|ST32|65.52° Vigorous|30.50° Moderate|Appendix D|
+|ST33|36.81° Vigorous|36.81° Vigorous|Appendix D|
+|ST34|26.57° Moderate|26.57° Moderate|Appendix D|
+|ST35|35.54° Vigorous|35.54° Vigorous|Appendix D|
+|ST36|23.53° Mild|23.53° Mild|Appendix D|
+|ST37|37.84° Vigorous|37.84° Vigorous|Appendix D|
+
+The earlier survey overlay had ST14 at 16.9/31.1 cm (identical to ST20), corrected to 14.9/30.0 cm. ST03 had 32/90 cm per step, corrected to 10.67/30 cm. Appendix D shows 19.57° and 35.54° for ST03 and ST35. Recalculating with the displayed dimensions yields 19.58° and 35.55°. The original ratios 32/90 and 16.6667/23.3333 reproduce the published angles. This is consistent with rounding. No additional measurement is inferred.

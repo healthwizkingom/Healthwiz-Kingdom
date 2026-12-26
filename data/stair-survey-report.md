@@ -16,16 +16,7 @@ Sheet: `881c5410-Campus_Stair_Survey_edited.docx` + `stair-experiment-2026-10-24
 | ST01 | check | flight 1 tread depth | 16.9 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
 | ST01 | check | flight 2 tread depth | 16.9 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
 | ST02 | note | Position | 5.35145, 100.53777 read from the table. |
-| ST03 | check | flight 1 riser height | 32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 1 tread depth | 90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 2 riser height | 32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 2 tread depth | 90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 3 riser height | 32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 3 tread depth | 90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 4 riser height | 32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 4 tread depth | 90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 5 riser height | 32 cm is unusual (typical 12 to 21). Kept; please re-measure if it is a typo. |
-| ST03 | check | flight 5 tread depth | 90 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
+| ST03 | note | Step dimensions | Full Report v5 Appendix D supersedes the sheet (10.67 / 30.0 cm). |
 | ST04 | note | flight 1 risers | 35 risers is unusual (typical 2 to 22). Kept. |
 | ST04 | check | flight 1 tread depth | 40.51 cm is unusual (typical 22 to 40). Kept; please re-measure if it is a typo. |
 | ST10 | note | flight 1 risers | 24 risers is unusual (typical 2 to 22). Kept. |
@@ -33,6 +24,7 @@ Sheet: `881c5410-Campus_Stair_Survey_edited.docx` + `stair-experiment-2026-10-24
 | ST12 | note | flight 1 risers | 37 risers is unusual (typical 2 to 22). Kept. |
 | ST13 | note | Date | "same" read as the row above: 2026-10-23. |
 | ST13 | note | flight 1 risers | 32 risers is unusual (typical 2 to 22). Kept. |
+| ST14 | note | Step dimensions | Full Report v5 Appendix D supersedes the sheet (14.9 / 30.0 cm). |
 | ST16 | note | Date | "same" read as the row above: 2026-10-23. |
 | ST16 | note | Measured by | "same" read as the row above: izz, amir, naufal. |
 | ST16 | note | Position | 5.35145, 100.53777 read from the table. |

@@ -82,6 +82,19 @@ def entry(sid, steps, riser, tread, shape, bottom, by, date, tool, note=None):
             'complete': {'position': bool(bottom), 'flights': False, 'record': bool(by and date and tool)}}
 
 
+def reconcile_v5(stairs, warnings):
+    # The survey sheet predates the final per-step dimensions in Appendix D.
+    for sid, rise, run in [('ST03', 10.67, 30.0), ('ST14', 14.9, 30.0)]:
+        if sid not in stairs:
+            continue
+        for flight in stairs[sid]['flights']:
+            flight.update(riser_cm=rise, tread_cm=run)
+        warnings[:] = [item for item in warnings if not (item['stair'] == sid and
+                       item['field'].endswith(('riser height', 'tread depth')))]
+        warnings.append(dict(stair=sid, level='note', field='Step dimensions',
+                             message=f'Full Report v5 Appendix D supersedes the sheet ({rise} / {run} cm).'))
+
+
 def main(docx, extra):
     T = tables(docx)
     t = next(x for x in T if x and x[0] and x[0][0].strip() == 'Stair')
@@ -139,6 +152,7 @@ def main(docx, extra):
         stairs[sid] = entry(sid, v['steps'], riser, tread, v.get('shape'), b, s.get('by'), s.get('date'), s.get('tool'), v.get('note'))
         if not s.get('by'):
             w(sid, 'By / Date / Tool', 'Not given for the new measurements: shown as "survey record incomplete".', 'check')
+    reconcile_v5(stairs, warn)
     ids = sorted(stairs, key=lambda i: int(i[2:]))
     data = {'about': 'Survey values read from the Campus stair survey table and the 2026-10-24 experiment by tools/import_survey_table.py. '
                      'Riser and tread are per step. Blank = not surveyed. Regenerate by running the tool; do not edit by hand. STAIRS in js/hw-02-core.js is not changed by it.',

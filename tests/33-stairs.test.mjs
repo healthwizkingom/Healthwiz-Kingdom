@@ -9,9 +9,14 @@ import { openApp, closeBrowser, go, RETURNING, state, entry, fillSteps, pickStai
 
 after(closeBrowser);
 const AT_ST20 = { latitude: 5.35202, longitude: 100.53838, accuracy: 12 };
-// boot: the workout half (the old Pulse route opens it); bootC: the casual half. Both also open the Stairs section (the
+// boot: the workout half (open the campus workout sheet); bootC: the casual half. Both also open the Stairs section (the
 // history: summary, chart, measured stairways, chronicle) under the Observatory, whose Details hold the forms.
-const boot = async (o = {}) => { const r = await openApp(o); await r.page.waitForSelector('.wl'); await go(r.page, 'pulse'); await stairHistory(r.page); return r; };
+async function openWorkout(page) {
+  await go(page, 'stair');
+  await stairHistory(page);
+  if (!await page.locator('#wk-b').count()) await page.click('#stt-workout');
+}
+const boot = async (o = {}) => { const r = await openApp(o); await openWorkout(r.page); return r; };
 const bootC = async (o = {}) => { const r = await openApp(o); await r.page.waitForSelector('.wl'); await go(r.page, 'stair'); await stairHistory(r.page); return r; };
 // the energy estimates live only in the "?" panel: open it fresh and return its text
 const est = async page => { await page.keyboard.press('Escape'); await page.click('#wk-kcal .hwh'); await page.waitForSelector('#hwh-pop:not([hidden])'); return page.textContent('#hwh-pop'); };
@@ -32,7 +37,7 @@ test('one page, two halves side by side; GPS first; Pulse opens the heart rate; 
   const [c, w] = [await box('#stt-casual'), await box('#stt-workout')];
   assert.ok(Math.abs(c.y - w.y) < 2 && w.x > c.x + c.w - 2, 'the two halves are side by side, not one above the other');
   assert.equal(await page.getAttribute('#stt-casual', 'aria-current'), 'page');
-  assert.match(await page.textContent('#stsec-t b'), /^Stairs$/, 'the section is titled Stairs');
+  assert.match(await page.textContent('#stsec-t b'), /^My Activity$/, 'the activity history section');
   assert.doesNotMatch(await page.textContent('main'), /Stair Mountain|summit path|WANDERER|STAIR QUEST|Casual climbing/);
   assert.match(await page.textContent('#st-casual'), /Check in by GPS[\s\S]*log a climb by hand/);
   assert.equal(await page.locator('#st-run, #v6run, #v6rb').count(), 0, 'no Running on the Stairs page');
@@ -58,9 +63,9 @@ test('one page, two halves side by side; GPS first; Pulse opens the heart rate; 
   assert.ok(tiles.includes('stair:Stairs'));
   // old routes: Pulse (Heartstone Hall) opens the heart-rate card; Running opens the Training Hall's Running Road
   await go(page, 'pulse');
-  assert.equal(await page.evaluate(() => S.v), 'campus', 'the Campus page, logging in the Observatory');
-  assert.equal(await page.getAttribute('#stt-workout', 'aria-current'), 'page');
-  assert.deepEqual(await page.evaluate(() => [scrollY, !!document.querySelector('#cmplog #sthrc')]), [0, true], 'Pulse opens the top, with the heart-rate card in Details');
+  assert.equal(await page.evaluate(() => S.v), 'heart', 'Pulse opens Heartstone Hall');
+  assert.equal(await page.locator('#sthrc #wk-b').count(), 1);
+  assert.equal(await page.locator('#sthrc #wk-a').count(), 1);
   await page.evaluate(() => { window.L = { map: () => ({ on() {}, remove() {}, fitBounds() {}, setView() {} }), tileLayer: () => ({ addTo() {} }), polyline: () => ({ addTo() { return this; }, getBounds() {} }) }; });
   await go(page, 'run');
   assert.equal(await page.evaluate(() => S.v), 'exercise');
@@ -136,7 +141,7 @@ test('workout: timer, heart rate before and after (two traces), calorie estimate
   // the workout draft survives a reload of the tab (a person refreshes seconds later; Chromium writes sessionStorage to the
   // tab's store shortly after a change, so an instant reload can miss the newest write)
   await page.waitForTimeout(1500);
-  await page.reload(); await page.waitForSelector('.wl'); await go(page, 'pulse');
+  await page.reload(); await page.waitForSelector('.wl'); await openWorkout(page);
   assert.equal(await page.inputValue('#wk-b'), '72');
   assert.ok(await page.evaluate(() => HWStairs.draft.secs) >= 1, 'timer kept');
   await pickStair(page, 'ST24');
@@ -280,13 +285,13 @@ test('stairway counts agree (36 total, 33 mapped), every stairway shows θ and i
   const d = await page.evaluate(() => ({ n: STAIRS.length, k: HWGps.counts(),
     by: CATS.map(c => stairsOf(c[1]).length), bad: STAIRS.filter(s => stairsOf(s.cat).includes(s) && ({ MILD: s.angle < 26, MODERATE: s.angle >= 26 && s.angle <= 31.2, VIGOROUS: s.angle > 31.2 })[s.cat] !== true).map(s => s.id) }));
   assert.deepEqual([d.n, d.k.total, d.k.mapped, d.k.unmapped, d.k.found], [36, 36, 33, 3, 0]);
-  assert.deepEqual(d.by, [11, 12, 13]);
+  assert.deepEqual(d.by, [16, 9, 11]);
   assert.deepEqual(d.bad, [], 'stored category matches the angle band');
   const gps = await page.textContent('#v6gps');
   assert.match(gps, /33 of 36 stairways are on the map/);
   assert.match(gps, /discovered by GPS check-in: 0 of 33 on the map \(36 stairways in total\)/);
   const man = await page.textContent('#stman');
-  assert.match(man, /36 stairways[\s\S]*Mild 11 \+ Moderate 12 \+ Vigorous 13/);
+  assert.match(man, /36 stairways[\s\S]*Mild 16 \+ Moderate 9 \+ Vigorous 11/);
   assert.match(man, /Mild < 26°, Moderate 26–31\.2°, Vigorous > 31\.2°/);
   assert.match(man, /θ = tan⁻¹\(rise ÷ run\), from the stairway's stored data/);
   // every stairway shows θ in the Observatory's list, and θ with its band once picked
@@ -592,6 +597,7 @@ test('Heartstone Hall: LOG BEFORE / LOG AFTER save counted pulse entries; sealin
   await page.fill('#wk-b', '76'); await logBtn('b');
   assert.equal(await page.evaluate(() => A('pulse', today()).filter(e => e.m.when === 'before').length), 2, 'two before-workout logs today');
   assert.equal(await page.evaluate(() => rest(today())), 74, 'the average of the logged before-workout numbers: (72 + 76) ÷ 2 = 74');
+  await openWorkout(page);
   // seal a workout with the numbers that were logged last (76 before, 130 after): those two logs now count through the workout
   await page.fill('#wk-a', '130');
   await pickStair(page, 'ST24'); await page.click('[data-a="pace"][data-i="2"]');

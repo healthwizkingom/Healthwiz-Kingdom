@@ -36,10 +36,12 @@ test('the door is last in the Health Hall; from the file the page says the map n
   assert.deepEqual(facts.unmapped.sort(), ['ST02', 'ST16', 'ST28']);
   assert.deepEqual(facts.shared, ['ST06+ST30+ST31', 'ST09+ST15'], 'staircases sharing one coordinate are one point');
   assert.equal(facts.items, 36);
-  assert.deepEqual(facts.filters, ['All 36', 'Mild 11', 'Moderate 12', 'Vigorous 13']);
+  assert.deepEqual(facts.filters, ['All 36', 'Mild 16', 'Moderate 9', 'Vigorous 11', 'Nearby 33', 'Visited 0']);
   const t = await page.textContent('#cmpcard');
   assert.doesNotMatch(t, /Locations are not verified/, 'the owner confirmed the staircase locations: no disclaimer');
-  assert.match(t, /Campus-wide activity[\s\S]*Not available\. HealthWiz does not collect anyone else's location/);
+  // The old campus-wide activity placeholder was retired. Opening the catalogue must not request a position.
+  assert.equal(await page.evaluate(() => HWCampus.state.me), null);
+  assert.equal(await page.locator('[data-a="cmpgps"]').count(), 1);
   assert.match(t, /3 staircases have no coordinates in the app data, so they are not on the map\. You can still pick them here\./);
   assert.match(t, /Survey data: not loaded/);
   // the door sits after the Science Laboratory's
@@ -67,7 +69,10 @@ test('details in three groups with the player\'s own climbs and honest labels; p
   assert.equal(await page.locator('#cmpvw').count(), 0);
   // a shared coordinate links to the other records
   await page.click('[data-a="cmptab"][data-t="list"]'); await page.click('#cmplist .cmpitem[data-id="ST30"]');
-  assert.match(await page.textContent('#cmpdet'), /Same point asST06, ST31[\s\S]*Needs checking/);
+  const sharedDetail = await page.textContent('#cmpdet');
+  assert.match(sharedDetail, /Same point asST06, ST31/);
+  assert.match(sharedDetail, /ST30 · Mild[\s\S]*23\.96°/);
+  assert.doesNotMatch(sharedDetail, /Stored angle is unusually steep/);
   await page.click('#cmpdet .cmplnk[data-id="ST06"]');
   assert.equal(await page.evaluate(() => HWCampus.selected), 'ST06');
   // picking it opens LOG A CLIMB HERE for it (logging lives in the Observatory since 2026-10-20)
@@ -97,9 +102,9 @@ test('search filters in place (focus kept), filters narrow the list, an unmapped
   assert.match(d, /No location recorded, so it is not placed on the map\.[\s\S]*No location recorded/);
   await page.click('[data-a="cmptab"][data-t="list"]'); await page.fill('#cmpq', '');
   assert.equal(await page.locator('#cmplist .cmpitem').count(), 36);
-  // the filters: All and the three difficulties only
-  assert.deepEqual(await page.$$eval('.cmpf', b => b.map(x => x.dataset.f)), ['all', 'MILD', 'MODERATE', 'VIGOROUS']);
-  await page.click('[data-a="cmpfilt"][data-f="MILD"]'); assert.equal(await page.locator('#cmplist .cmpitem').count(), 11);
+  // the filters: All and three bands, proximity and visit history
+  assert.deepEqual(await page.$$eval('.cmpf', b => b.map(x => x.dataset.f)), ['all', 'MILD', 'MODERATE', 'VIGOROUS', 'near', 'seen']);
+  await page.click('[data-a="cmpfilt"][data-f="MILD"]'); assert.equal(await page.locator('#cmplist .cmpitem').count(), 16);
   await page.click('[data-a="cmpfilt"][data-f="all"]');
   assert.deepEqual(errors, []);
 });
@@ -201,6 +206,25 @@ test('v5 campus details retain Table 2 angles and show Appendix D geometry separ
     const text = await page.textContent('#cmpdet');
     assert.ok(text.includes(angle+'°') && text.includes('Full Written Report (v5), Table 2'));
     assert.ok(text.includes('Appendix D uses arctan(rise ÷ run) = '+derived+'°'));
+  }
+  await ctx.close();
+});
+
+test('Appendix D survey geometry and fixed bands across all 36 IDs', async () => {
+  const {page,ctx} = await openApp();
+  const survey = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../data/stair-survey.json',import.meta.url),'utf8'));
+  const rows = await page.evaluate(sv => {
+    const records = HWCampusData.records().map(r => ({...r}));
+    HWCampusData.applySurvey(records,sv);
+    return records.map(r => [r.id,r.surveyAngle,r.appCategory,r.estimatedAngle]);
+  },survey);
+  const expected = {"ST01": 37.35, "ST02": 24.61, "ST03": 19.57, "ST04": 20.94, "ST05": 21.8, "ST06": 23.96, "ST07": 24.45, "ST09": 24.72, "ST10": 24.86, "ST11": 26.91, "ST12": 25.84, "ST13": 25.99, "ST14": 26.41, "ST15": 27.02, "ST16": 24.61, "ST17": 32.97, "ST18": 26.57, "ST19": 27.24, "ST20": 28.52, "ST21": 24.51, "ST22": 29.44, "ST23": 41.21, "ST24": 31.21, "ST25": 32.01, "ST26": 31.52, "ST27": 37.03, "ST28": 34.99, "ST29": 24.86, "ST30": 23.96, "ST31": 24.25, "ST32": 30.5, "ST33": 36.81, "ST34": 26.57, "ST35": 35.54, "ST36": 23.53, "ST37": 37.84};
+  assert.deepEqual(rows.map(r => r[0]).sort(),Object.keys(expected));
+  for (const [id,theta,band,catalog] of rows) {
+    const d = expected[id];
+    assert.equal(catalog, ({ST14:26.43,ST19:27.23})[id] ?? d,id);
+    assert.equal(band,d<26?'MILD':d>31.2?'VIGOROUS':'MODERATE',id);
+    assert.equal(theta,id==='ST03'?19.58:d,id);
   }
   await ctx.close();
 });
